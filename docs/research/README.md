@@ -1,0 +1,7 @@
+# Research record · 2026-12-21
+
+- [7th Beat Games modding guidance](https://7thbeat.notion.site/57853a82d408455d9f8aae5a8d7a50ad) and [publisher IP policy](https://7thbeat.notion.site/ip-policy-kr). Use a separate PC add-on, require original installations, isolate progress and never package game content.
+- [ADOFAI Multiplayer](https://github.com/dotCore-off/adofai-multiplayer) and [ADOFAI Online](https://github.com/CopperFrame/adofai-online). Compared online rooms, level launch and spectator replay against the requirement for one joint run. A delayed spectator timeline cannot drive the next local note. The installed game's public API and a live 1-1 trial established the landing planet, input and judgement hooks.
+- [BepInEx](https://docs.bepinex.dev/articles/dev_guide/plugin_tutorial/2_plugin_start.html) and [Harmony](https://harmony.pardeike.net/articles/patching-prefix.html). Use an external plugin and scope patches to co-op runs.
+- [Steam P2P](https://partner.steamgames.com/doc/api/ISteamNetworking) and [Facepunch adapter](https://github.com/Facepunch/Facepunch.Steamworks/blob/master/Facepunch.Steamworks/SteamNetworking.cs). The installed binding exposes legacy reliable packets. Isolate this deprecated interface in Link. Do not create a second Steam client.
+- [Steam UGC DownloadItem](https://partner.steamgames.com/doc/api/ISteamUGC#DownloadItem). Request an app-matching item locally, wait for completion and check the installed directory. No subscription call.

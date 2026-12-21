@@ -1,0 +1,258 @@
+using System;
+using System.Diagnostics;
+using BepInEx;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using ADOFAI;
+
+namespace Duet
+{
+    [BepInPlugin(Id, "Duet", "0.1.0")]
+    public sealed partial class Plugin : BaseUnityPlugin
+    {
+        private const string Id = "kr.kimchiking.adofai.duet";
+        private static Plugin _self;
+        private readonly Stopwatch _timer = Stopwatch.StartNew();
+        private readonly Link _link = new Link();
+        private readonly Songs _songs = new Songs();
+        private Session _room;
+        private long Now() => _timer.ElapsedMilliseconds;
+        private string _message = "";
+        private int _requestedRound, _oldScene, _playScene;
+        private bool _owned, _leaving, _go, _enforcedPause, _killed;
+        private bool _previousAuto, _previousOldAuto;
+        private float _previousPracticeSpeed;
+        private int _previousPracticeLength;
+        private long _canReady, _goDeadline, _closeAt;
+        private Phase _last;
+        private Harmony _patches;
+
+        private void Awake()
+        {
+            _self = this;
+            _songs.BeforeLoad = Configure;
+            _patches = new Harmony(Id);
+            try
+            {
+                _patches.PatchAll(typeof(Plugin).Assembly);
+                Logger.LogInfo("Duet ready (F8)");
+            }
+            catch (Exception e)
+            {
+                _patches.UnpatchSelf();
+                Logger.LogError(e);
+                enabled = false;
+            }
+        }
+        private void OnDestroy()
+        {
+            _patches?.UnpatchSelf();
+            _link.Dispose();
+            _self = null;
+        }
+
+        private void Connect(ulong id, string friend)
+        {
+            _closeAt = 0;
+            _link.Select(id);
+            _friend = friend;
+            _message = "";
+            _requestedRound = 0;
+            _last = Phase.Pairing;
+            _room = new Session(_host, _link.Send, Now);
+        }
+
+        private void Disconnect()
+        {
+            // Allow Steam to flush the reliable departure message before closing the channel.
+            bool notify = _room != null && _room.Paired;
+            _room?.Close();
+            if (notify) _closeAt = Now() + 750;
+            else _link.Disconnect();
+            _room = null;
+            _songs.Cancel();
+            _open = true;
+            if (_owned) LeaveLevel();
+        }
+
+        private void RestoreSolo()
+        {
+            _owned = _leaving = false;
+            _go = false;
+            _playScene = 0;
+            RDC.auto = _previousAuto;
+            RDC.useOldAuto = _previousOldAuto;
+            GCS.practiceSpeed = _previousPracticeSpeed;
+            GCS.practiceLength = _previousPracticeLength;
+        }
+
+        private void Update()
+        {
+            try
+            {
+                if (_closeAt > 0 && Now() >= _closeAt)
+                {
+                    _closeAt = 0;
+                    _link.Disconnect();
+                }
+                if (Input.GetKeyDown(KeyCode.F8)) _open = !_open;
+                if (_leaving && SceneManager.GetActiveScene().handle != _oldScene && ADOBase.controller != null && !ADOBase.controller.gameworld)
+                {
+                    RestoreSolo();
+                }
+                // The native pause menu can leave without going through our lobby.
+                if (_owned && !_leaving && _playScene != 0 && SceneManager.GetActiveScene().handle != _playScene &&
+                    ADOBase.controller != null && !ADOBase.controller.gameworld)
+                {
+                    RestoreSolo();
+                    Disconnect();
+                    _open = false;
+                    return;
+                }
+                if (_room == null) return;
+                var r = _room;
+                if (_link.SendFailed)
+                {
+                    _message = "Steam에서 메시지를 보낼 수 없어 연결을 종료했어요.";
+                    Disconnect();
+                    return;
+                }
+                if (_link.Available) _link.Poll(r.Receive);
+                r.Tick();
+                if (r.State == Phase.Closed)
+                {
+                    _message = r.Error ?? "연결을 종료했어요.";
+                    Disconnect();
+                    return;
+                }
+                if (_leaving) return;
+                if (_last != r.State)
+                {
+                    Logger.LogInfo("Round " + r.Round + " " + r.State);
+                    _last = r.State;
+                    if (r.State == Phase.Lobby && _owned) LeaveLevel();
+                    if (r.State == Phase.Error || r.State == Phase.Lost || r.State == Phase.Won || r.State == Phase.Lobby) _open = true;
+                    if (r.State == Phase.Loading || r.State == Phase.Countdown || r.State == Phase.Playing) _open = false;
+                }
+                if (r.State == Phase.Lobby) return;
+                if (r.State == Phase.Loading && r.Round != _requestedRound)
+                {
+                    _requestedRound = r.Round;
+                    _oldScene = SceneManager.GetActiveScene().handle;
+                    _playScene = 0;
+                    _go = _killed = false;
+                    if (!_owned)
+                    {
+                        _previousAuto = RDC.auto;
+                        _previousOldAuto = RDC.useOldAuto;
+                        _previousPracticeSpeed = GCS.practiceSpeed;
+                        _previousPracticeLength = GCS.practiceLength;
+                    }
+                    _owned = true;
+                    _songs.Request(r.Song);
+                }
+                if (!_owned) return;
+                var c = ADOBase.controller;
+                if (r.State == Phase.Loading)
+                {
+                    if (ADOBase.loader != null && ADOBase.audioManager != null) _songs.Poll();
+                    if (_songs.Failed) { r.Abort(_songs.Status); return; }
+                    int scene = SceneManager.GetActiveScene().handle;
+                    if (_songs.Loading || scene == _oldScene || c == null || !c.gameworld || r.Ready) return;
+                    if (_playScene != scene) { _playScene = scene; _canReady = Now() + 1100; }
+                    if (Now() < _canReady || c.currentState != States.Start || c.isCutscene || c.playerOne?.currFloor == null ||
+                        ADOBase.lm?.listFloors == null || ADOBase.lm.listFloors.Count < 2) return;
+                    if (_songs.Current() != r.Song) { r.Abort("선택한 곡을 열지 못했어요."); return; }
+                    r.Loaded(Signature());
+                    _goDeadline = Now() + 12000;
+                    return;
+                }
+                if (r.Busy && (_playScene != SceneManager.GetActiveScene().handle || c == null || !c.gameworld))
+                {
+                    r.Abort("곡을 벗어났어요.");
+                    return;
+                }
+                if (r.State == Phase.Countdown) _goDeadline = r.StartAt + 8000;
+                if (r.State == Phase.Playing)
+                {
+                    RDC.auto = false;
+                    if (!_go && Now() > _goDeadline) { r.Abort("게임이 출발 신호를 받지 못했어요."); return; }
+                    if (c.currentState == States.Fail || c.currentState == States.Fail2) Fail();
+                    if (c.paused != r.Paused && (c.paused || c.currentState == States.PlayerControl))
+                    {
+                        _enforcedPause = true;
+                        try { c.TogglePauseGame(); } finally { _enforcedPause = false; }
+                    }
+                }
+                if (r.State == Phase.Lost && !_killed && !r.LocalFinish && c != null && c.currentState == States.PlayerControl)
+                {
+                    _killed = true;
+                    c.playerOne.Die(false, false, null, false);
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.LogError(e);
+                _message = "듀엣을 중단했어요. BepInEx 로그를 확인해 주세요.";
+                if (_room != null && _room.Busy) _room.Abort(_message);
+                else if (_room != null) Disconnect();
+            }
+        }
+
+        private void Configure()
+        {
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
+            scrPlayerManager.SetPlayerCount(1);
+            RDC.auto = RDC.useOldAuto = false;
+            GCS.speedTrialMode = _room.Speed != 100;
+            GCS.nextSpeedRun = GCS.currentSpeedTrial = GCS.speedTrialMode ? _room.Speed / 100f : 1f;
+            GCS.practiceMode = _room.Practice;
+            if (_room.Practice)
+            {
+                GCS.practiceSpeed = _room.Speed / 100f;
+                GCS.practiceLength = 20;
+            }
+        }
+
+        private void LeaveLevel()
+        {
+            _songs.Cancel();
+            if (_leaving) return;
+            _leaving = true;
+            _oldScene = SceneManager.GetActiveScene().handle;
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
+            GCS.customLevelPaths = null;
+            GCS.customLevelId = GCS.internalLevelName = null;
+            GCS.checkpointNum = 0;
+            GCS.speedTrialMode = GCS.useNoFail = GCS.practiceMode = false;
+            GCS.nextSpeedRun = GCS.currentSpeedTrial = 1f;
+            if (ADOBase.controller != null) ADOBase.controller.exitingToMainMenu = true;
+            GCS.sceneToLoad = GCNS.sceneLevelSelect;
+            ADOBase.loader.LoadSceneWithTransition(WipeDirection.StartsFromRight);
+        }
+
+        // Exclude the machine's absolute audio offset. Compare relative chart timing, topology and rules.
+        private static string Signature()
+        {
+            var floors = ADOBase.lm.listFloors;
+            long hash = 17;
+            foreach (var f in floors)
+            {
+                long t = (long)Math.Round((f.entryTime - floors[0].entryTime) * 10000);
+                hash = unchecked((hash * 31 + t) * 7 + (f.midSpin ? 1 : 0) + (f.auto ? 2 : 0));
+            }
+            return floors.Count + "-" + hash.ToString("x") + "-" + (int)GCS.difficulty + "-" + (int)GCS.hitMarginLimit;
+        }
+        private void Fail()
+        {
+            var p = ADOBase.controller?.playerOne;
+            if (_room?.State != Phase.Playing || p?.currFloor == null || _killed) return;
+            _killed = true;
+            if (Mine(p)) _room.Miss(p.currFloor.seqID + 1);
+            else _room.Abort("상대 타일 진행이 어긋나 중단했어요.");
+        }
+    }
+}

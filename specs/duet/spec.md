@@ -1,0 +1,5 @@
+# Duet
+
+Two people on separate Steam PCs alternate responsibility according to the **landing** planet. Both play their own copy with their own audio and calibration. No screen streaming. The host is red. The guest is blue. A missing real input ends the shared attempt. Local display may predict only the partner's movement, never their score or a joint clear. A real offset such as +50 ms must remain +50 ms on the other screen, regardless of delivery time.
+
+Show both players' timing and deaths. Select official and Workshop levels in the host's game, support missing item downloads through Steam, practice and speed. Keep cooperative runs isolated from solo records. Prioritize a working pair over advanced assignment algorithms. Korean UI and public repository. Track exceptions and unverified cases in tasks.md.
