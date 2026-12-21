@@ -198,7 +198,7 @@ static class Tests
     static void HostColorAuthorityAndOffer()
     {
         var oldVersion = new Network(0);
-        oldVersion.Blue.Receive("DUET1|r|0123456789abcdef0123456789abcdef|old-peer");
+        oldVersion.Blue.Receive("DUET3|guest|0123456789abcdef0123456789abcdef|old-peer");
         Check.Eq(Phase.Closed, oldVersion.Blue.State, "legacy peer did not receive an incompatible-version rejection");
         Check.Is(oldVersion.Blue.Error?.Contains("듀엣 버전", StringComparison.Ordinal) == true, "legacy handshake did not explain version mismatch");
 
@@ -314,11 +314,11 @@ static class Tests
         string[] header = n.HostPacket("song").Split('|');
         string key = header[0];
         string round = header[1];
-        n.Blue.Receive(key + "|" + round + "|song|b:1-X|100|1|r|0|20");
+        n.Blue.Receive(key + "|" + round + "|song|b:1-X|100|1|r|0|20|0|0");
         Check.Eq(Phase.Lobby, n.Blue.State, "peer offer with zero start was accepted");
-        n.Blue.Receive(key + "|" + round + "|song|b:1-X|100|1|r|1|0");
+        n.Blue.Receive(key + "|" + round + "|song|b:1-X|100|1|r|1|0|0|0");
         Check.Eq(Phase.Lobby, n.Blue.State, "peer offer with zero length was accepted");
-        n.Blue.Receive(key + "|" + round + "|song|b:1-X|100|1|r|999982|20");
+        n.Blue.Receive(key + "|" + round + "|song|b:1-X|100|1|r|999982|20|0|0");
         Check.Eq(Phase.Lobby, n.Blue.State, "peer offer whose end exceeds limit was accepted");
         n.Until(() => n.Blue.State == Phase.Loading);
         Check.Eq(1_000_000, n.Blue.PracticeEnd, "maximum valid practice end was rejected or changed");
@@ -329,9 +329,146 @@ static class Tests
         Check.Eq(Phase.Closed, guest.State, "older practice protocol did not close pairing");
         Check.Is(guest.Error?.Contains("듀엣 버전", StringComparison.Ordinal) == true, "protocol mismatch did not explain the required update");
     }
+    static void NoFailOverlapsAndCheckpointRetry()
+    {
+        var n = new Network(40); Pair(n);
+        n.Red.Offer("b:1-X", 100, false, noFail: true);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        n.Red.Loaded("same"); n.Blue.Loaded("same");
+        n.Until(() => n.Red.State == Phase.Playing && n.Blue.State == Phase.Playing, 15000);
+        Check.Is(n.Blue.NoFail && n.Red.NoFail, "no-fail option was not synchronized");
+        n.Red.Hit(1, 0, true); n.Blue.Hit(1, 0, true);
+        int redSent = n.RedSent, blueSent = n.BlueSent;
+        n.Red.Overlap(2); n.Red.Overlap(2); n.Blue.Miss(3); n.Blue.Miss(3);
+        Check.Eq(redSent + 1, n.RedSent, "duplicate overlap emitted more than one packet");
+        Check.Eq(blueSent + 1, n.BlueSent, "duplicate no-fail miss emitted more than one packet");
+        n.Red.CheckpointReached(4); n.Blue.CheckpointReached(4);
+        n.Until(() => n.Red.Checkpoint == 4 && n.Blue.Checkpoint == 4);
+        n.Red.Hit(5, 0, false); n.Blue.Hit(5, 0, false);
+        n.Red.Miss(6); n.Blue.Overlap(6);
+        n.Until(() => n.Red.Fire.Misses == 1 && n.Red.Ice.Misses == 1 && n.Red.Ice.Overlaps == 1);
+        Check.Eq(1, n.Red.Fire.Overlaps, "repeated overlap on one tile counted twice");
+        Check.Eq(Phase.Playing, n.Red.State, "no-fail miss ended the run");
+
+        n.Red.Return(); n.Until(() => n.Blue.State == Phase.Lobby);
+        n.Red.Offer("b:1-X", 100, false);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        n.Red.Loaded("same"); n.Blue.Loaded("same");
+        n.Until(() => n.Red.State == Phase.Playing && n.Blue.State == Phase.Playing, 15000);
+        n.Red.Hit(1, 0, true); n.Blue.Hit(1, 0, true);
+        n.Red.CheckpointReached(4); n.Blue.CheckpointReached(4);
+        n.Until(() => n.Red.Checkpoint == 4 && n.Blue.Checkpoint == 4);
+        n.Red.Hit(5, 0, false); n.Blue.Hit(5, 0, false);
+        n.Red.Miss(6);
+        n.Until(() => n.Red.State == Phase.Lost && n.Blue.State == Phase.Lost);
+        string[] header = n.HostPacket("song").Split('|');
+        n.Red.Receive(header[0] + "|" + n.Red.Round + "|cp|7");
+        Check.Eq(4, n.Red.Checkpoint, "late checkpoint beyond failure advanced restart point");
+        int nextRound = n.Red.Round + 1;
+        n.Blue.Receive(header[0] + "|" + nextRound + "|song|b:1-X|100|0|r|1|20|0|5");
+        Check.Eq(Phase.Lost, n.Blue.State, "peer offer beyond common checkpoint was accepted");
+        n.Blue.Receive(header[0] + "|" + nextRound + "|song|b:1-X|100|0|r|1|20|1|4");
+        Check.Eq(Phase.Lost, n.Blue.State, "checkpoint retry with changed failure rules was accepted");
+        n.Red.Offer("b:1-X", 100, false, resume: 4);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        Check.Eq(4, n.Blue.Resume, "checkpoint resume was not transmitted");
+        Check.Eq(1, n.Red.Fire.Count, "checkpoint retry kept later local hits");
+        Check.Eq(1, n.Red.Ice.Count, "checkpoint retry kept later remote hits");
+        Check.Eq(0, n.Red.Fire.Misses, "checkpoint retry kept post-checkpoint miss");
+        Check.Eq(1, n.Red.Fire.Deaths, "checkpoint retry discarded death count");
+        n.Red.Return(); n.Until(() => n.Blue.State == Phase.Lobby);
+        Check.Eq(0, n.Red.Checkpoint, "return did not clear checkpoint");
+        int sent = n.RedSent;
+        n.Red.Offer("b:1-X", 100, false, noFail: true, resume: 4);
+        Check.Eq(sent, n.RedSent, "stale checkpoint resume after return was sent");
+
+        var clean = new Network(0); Start(clean, practice: false);
+        clean.Red.Hit(1, 0, true); clean.Blue.Hit(1, 0, true);
+        clean.Red.Finish(); clean.Until(() => clean.Red.State == Phase.Waiting);
+        clean.Blue.Finish(); clean.Until(() => clean.Red.CleanDuet && clean.Blue.CleanDuet);
+    }
+
+    static void CheckpointRaceAndLastBeat()
+    {
+        var n = new Network(245); Start(n, practice: false);
+        n.Red.CheckpointReached(5); n.Blue.CheckpointReached(6);
+        n.Step(250);
+        Check.Eq(0, n.Red.Checkpoint, "different checkpoints were treated as a match");
+        Check.Eq(0, n.Blue.Checkpoint, "peer invented a common checkpoint");
+        n.Red.CheckpointReached(10); n.Blue.CheckpointReached(10);
+        n.Red.Overlap(16); n.Blue.Overlap(16);
+        n.Red.Miss(13);
+        n.Step(250);
+        Check.Eq(10, n.Red.Checkpoint, "in-flight earlier checkpoint ignored after local loss");
+        Check.Eq(10, n.Blue.Checkpoint, "in-flight earlier checkpoint missing at peer");
+        Check.Eq(0, n.Red.Fire.Misses + n.Blue.Fire.Misses, "death also counted as no-fail miss");
+        Check.Eq(0, n.Red.Ice.Overlaps + n.Blue.Fire.Overlaps + n.Red.Fire.Overlaps + n.Blue.Ice.Overlaps, "overlap after loss counted");
+        n.Red.Return();
+        n.Until(() => n.Blue.State == Phase.Lobby);
+        Check.Eq(0, n.Blue.Checkpoint, "peer kept the old checkpoint on lobby return");
+
+        var p = new Network(30); Start(p, practice: false);
+        foreach (int tile in new[] { 2, 5, 11 })
+        {
+            p.Red.CheckpointReached(tile); p.Blue.CheckpointReached(tile);
+            p.Step(50);
+        }
+        p.Blue.Miss(5);
+        p.Step(50);
+        Check.Eq(2, p.Blue.Checkpoint, "failed tile became a checkpoint");
+        Check.Eq(2, p.Red.Checkpoint, "peer clamped to a fictitious checkpoint");
+        p.Red.Offer("b:1-X", 125, false);
+        p.Until(() => p.Blue.State == Phase.Loading);
+        Check.Eq(0, p.Red.Checkpoint + p.Blue.Checkpoint, "restart kept stale CP");
+
+        var f = new Network(245); Pair(f);
+        f.Red.Offer("b:1-1", 100, false, noFail: true);
+        f.Until(() => f.Blue.State == Phase.Loading);
+        f.Red.Loaded("match"); f.Blue.Loaded("match");
+        f.Until(() => f.Red.State == Phase.Playing && f.Blue.State == Phase.Playing);
+        f.Blue.Overlap(8); f.Blue.Miss(9); f.Red.Finish(); f.Blue.Finish();
+        f.Until(() => f.Red.State == Phase.Won && f.Blue.State == Phase.Won);
+        Check.Eq(1, f.Red.Ice.Misses, "last no-fail miss lost in transit");
+        Check.Eq(1, f.Red.Ice.Overlaps, "last overlap lost in transit");
+    }
+
+    static void EarlierSharedRetryAfterJitter()
+    {
+        var n = new Network(70); Start(n, practice: false);
+        n.Red.CheckpointReached(2); n.Blue.CheckpointReached(2);
+        n.Until(() => n.Red.Checkpoint == 2 && n.Blue.Checkpoint == 2);
+        n.Red.CheckpointReached(5); n.Step(80);
+        n.Blue.CheckpointReached(5);
+        n.Red.Miss(7);
+        Check.Eq(2, n.Red.Checkpoint, "host already saw delayed checkpoint");
+        Check.Eq(5, n.Blue.Checkpoint, "guest did not see the later checkpoint");
+        n.Red.Offer("b:1-X", 125, false, resume: 2);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        Check.Eq(2, n.Blue.Resume, "older verified checkpoint was rejected");
+        n.Red.Loaded("ok"); n.Blue.Loaded("ok");
+        n.Until(() => n.Red.State == Phase.Playing && n.Blue.State == Phase.Playing);
+        n.Red.Hit(3, 0, true); n.Blue.Hit(4, 0, true);
+        n.Red.Finish(); n.Blue.Finish();
+        n.Until(() => n.Red.State == Phase.Won && n.Blue.State == Phase.Won);
+        Check.Is(!n.Red.CleanDuet && !n.Blue.CleanDuet, "checkpoint retry awarded a clean full run");
+    }
+
+    static void SharedPressBoundaries()
+    {
+        Check.Is(Timing.SharedPress(.05, .5, .5, 1), "ordinary shared press inside 70 ms was rejected");
+        Check.Is(Timing.SharedPress(-.05, .5, .5, 1), "negative shared press inside 70 ms was rejected");
+        Check.Is(!Timing.SharedPress(.071, .5, .5, 1), "press beyond 70 ms was accepted");
+        Check.Is(Timing.SharedPress(.02, .08, .2, 1), "press inside narrow-note limit was rejected");
+        Check.Is(!Timing.SharedPress(.03, .05, .2, 1), "press outside narrow-note limit was accepted");
+        Check.Is(Timing.SharedPress(.09, .5, .5, 2), "pitch-scaled shared press was rejected");
+        Check.Is(!Timing.SharedPress(.02, 0, .5, 1), "invalid previous interval was accepted");
+        Check.Is(!Timing.SharedPress(.02, .5, -1, 1), "invalid next interval was accepted");
+        Check.Is(!Timing.SharedPress(.02, .5, .5, 0), "invalid pitch was accepted");
+    }
+
     public static void Main()
     {
-        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol };
+        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, SharedPressBoundaries };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }

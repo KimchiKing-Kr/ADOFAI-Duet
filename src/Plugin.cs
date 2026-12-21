@@ -8,7 +8,7 @@ using ADOFAI;
 
 namespace Duet
 {
-    [BepInPlugin(Id, "Duet", "0.3.0")]
+    [BepInPlugin(Id, "Duet", "0.4.0")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private const string Id = "kr.kimchiking.adofai.duet";
@@ -21,10 +21,10 @@ namespace Duet
         private string _message = "";
         private int _requestedRound, _oldScene, _playScene;
         private bool _owned, _leaving, _go, _enforcedPause, _killed;
-        private bool _previousAuto, _previousOldAuto;
+        private bool _previousAuto, _previousOldAuto, _previousNoFail;
         private float _previousPracticeSpeed;
         private int _previousPracticeLength;
-        private long _canReady, _goDeadline, _closeAt;
+        private long _canReady, _goDeadline, _closeAt, _resultsAt;
         private Phase _last;
         private Harmony _patches;
 
@@ -49,6 +49,9 @@ namespace Duet
         private void OnDestroy()
         {
             _patches?.UnpatchSelf();
+            if (_glow != null) Destroy(_glow);
+            if (_orb != null) Destroy(_orb);
+            if (_font != null) Destroy(_font);
             _link.Dispose();
             _self = null;
         }
@@ -82,13 +85,24 @@ namespace Duet
             _owned = _leaving = false;
             _go = false;
             _playScene = 0;
+            ResetRoundEffects();
             RDC.auto = _previousAuto;
             RDC.useOldAuto = _previousOldAuto;
             // Also covers leaving through the game's own pause menu.
             GCS.checkpointNum = 0;
             GCS.practiceMode = false;
+            GCS.useNoFail = _previousNoFail;
             GCS.practiceSpeed = _previousPracticeSpeed;
             GCS.practiceLength = _previousPracticeLength;
+        }
+
+        private bool _pausedByMenu;
+        private void ToggleMenu()
+        {
+            _open = !_open;
+            if (!Live) return;
+            if (_open) _pausedByMenu = !_room.Paused;
+            if (_pausedByMenu) _room.Pause(_open);
         }
 
         private void Update()
@@ -100,7 +114,9 @@ namespace Duet
                     _closeAt = 0;
                     _link.Disconnect();
                 }
-                if (Input.GetKeyDown(KeyCode.F8)) _open = !_open;
+                if (Input.GetKeyDown(KeyCode.F8)) ToggleMenu();
+                if (!_leaving && _open && _room != null && _room.Host && (_room.State == Phase.Lost || _room.State == Phase.Won) &&
+                    Input.GetKeyDown(KeyCode.R)) Retry(_room, true);
                 if (_leaving && SceneManager.GetActiveScene().handle != _oldScene && ADOBase.controller != null && !ADOBase.controller.gameworld)
                 {
                     RestoreSolo();
@@ -131,23 +147,34 @@ namespace Duet
                     return;
                 }
                 if (_leaving) return;
+                if (_open && Live && !r.Paused && _pausedByMenu) _open = false;
                 if (_last != r.State)
                 {
                     Logger.LogInfo("Round " + r.Round + " " + r.State);
                     _last = r.State;
                     if (r.State == Phase.Lobby && _owned) LeaveLevel();
-                    if (r.State == Phase.Error || r.State == Phase.Lost || r.State == Phase.Won || r.State == Phase.Lobby) _open = true;
+                    _resultsAt = 0;
+                    if (r.State == Phase.Error || r.State == Phase.Lobby) _open = true;
+                    if (r.State == Phase.Lost || r.State == Phase.Won)
+                    {
+                        _open = false;
+                        _resultsAt = Now() + (r.State == Phase.Lost ? 450 : r.Practice ? 650 : 3400);
+                        if (r.State == Phase.Won) ShowClear();
+                    }
                     if (r.State == Phase.Loading || r.State == Phase.Countdown || r.State == Phase.Playing) _open = false;
                 }
+                if (_resultsAt != 0 && Now() >= _resultsAt) { _open = true; _resultsAt = 0; }
                 if (r.State == Phase.Lobby) return;
                 if (r.State == Phase.Loading && r.Round != _requestedRound)
                 {
                     _requestedRound = r.Round;
                     _oldScene = SceneManager.GetActiveScene().handle;
                     _playScene = 0;
+                    ResetRoundEffects();
                     _go = _killed = false;
                     if (!_owned)
                     {
+                        _previousNoFail = GCS.useNoFail;
                         _previousAuto = RDC.auto;
                         _previousOldAuto = RDC.useOldAuto;
                         _previousPracticeSpeed = GCS.practiceSpeed;
@@ -174,6 +201,12 @@ namespace Duet
                         r.Abort("이 곡에서 지정한 연습 구간을 만들지 못했어요.");
                         return;
                     }
+                    if (!r.Practice && c.playerOne.currFloor.seqID != r.Resume)
+                    {
+                        r.Abort(r.Resume == 0 ? "곡 처음에서 출발할 수 없어요." : "체크포인트로 돌아가지 못했어요. 처음부터 시작해 주세요.");
+                        return;
+                    }
+                    c.noFail = r.NoFail;
                     // The portal now exists. Music scheduling counts forward from the pivot.
                     if (r.Practice) GCS.practiceLength = r.PracticeLength;
                     r.Loaded(Signature());
@@ -189,6 +222,7 @@ namespace Duet
                 if (r.State == Phase.Playing)
                 {
                     RDC.auto = false;
+                    if (Live && c.currentState == States.PlayerControl && !c.paused) WatchTurn(c.playerOne);
                     if (!_go && Now() > _goDeadline) { r.Abort("게임이 출발 신호를 받지 못했어요."); return; }
                     if (c.currentState == States.Fail || c.currentState == States.Fail2) Fail();
                     if (c.paused != r.Paused && (c.paused || c.currentState == States.PlayerControl))
@@ -220,6 +254,7 @@ namespace Duet
             RDC.auto = RDC.useOldAuto = false;
             GCS.speedTrialMode = _room.Speed != 100;
             GCS.nextSpeedRun = GCS.currentSpeedTrial = GCS.speedTrialMode ? _room.Speed / 100f : 1f;
+            GCS.useNoFail = _room.NoFail;
             GCS.practiceMode = _room.Practice;
             if (_room.Practice)
             {
@@ -264,6 +299,11 @@ namespace Duet
         {
             var p = ADOBase.controller?.playerOne;
             if (_room?.State != Phase.Playing || p?.currFloor == null || _killed) return;
+            if (_room.NoFail)
+            {
+                _room.Abort("이 구간에서 실패 방지로 계속할 수 없어요.");
+                return;
+            }
             _killed = true;
             if (Mine(p)) _room.Miss(p.currFloor.seqID + 1);
             else _room.Abort("상대 타일 진행이 어긋나 중단했어요.");

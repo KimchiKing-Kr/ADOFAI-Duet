@@ -9,3 +9,5 @@
 | Distribution | Public source and Windows package of original code plus unmodified loader with notices | No game files or levels distributed. |
 | Practice | Transmit a one-based start and length. Validate the level before starting. | The portal is created with an absolute index. Audio scheduling later needs the relative count. A single-tile retry at the very end of 1-1 reproduced the distinction. |
 | Workshop | Retain external distribution pending a supported way to activate code in a stock game. | [Steam, community examples and sample limitations](../workshop.md). A subscription delivers data. Code activation requires a loader. |
+| Checkpoints | Use the intersection of reached pivots, below the losing tile. | Speed trials fired the effect while the solo checkpoint number stayed zero. Never persist a co-op pivot to the solo profile. |
+| Split rhythm | Reward clean handoffs. Do not score ambiguous presses. | Count at most one extra tap per ordinary partner beat within 70 ms and 32% of both adjacent intervals. Keep timing judgement unchanged. |

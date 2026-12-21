@@ -54,7 +54,8 @@ namespace Duet
             string key = Current();
             if (key == null) return "";
             if (key.StartsWith("b:", StringComparison.Ordinal)) return ADOBase.GetLocalizedLevelName(key.Substring(2));
-            return "창작마당 곡 " + key.Substring(2);
+            var song = ADOBase.customLevel?.levelData?.song;
+            return string.IsNullOrWhiteSpace(song) ? "창작마당 곡 " + key.Substring(2) : song;
         }
 
         /// <summary>Starts a request; Poll must run on Unity's main thread to finish and change scenes.</summary>
@@ -158,7 +159,6 @@ namespace Duet
             GCS.useUnlockKeyLimiter = false;
             GCS.loadCustomFromBundle = false;
             GCS.customLevelIndex = 0;
-            GCS.useNoFail = false;
             if (official)
             {
                 bool inGameScene = scrController.IsWorldAndLevelInternalLevel(id);

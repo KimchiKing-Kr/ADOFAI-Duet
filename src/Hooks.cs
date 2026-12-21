@@ -16,7 +16,9 @@ namespace Duet
             return landing.isRed == _room.Red;
         }
 
-        private static bool MenuInput => _self != null && _self._open && !Live;
+        private static bool MenuInput => _self != null && !Live && (_self._open || (Owned &&
+            (_self._room?.State == Phase.Won || _self._room?.State == Phase.Waiting ||
+             _self._room?.State == Phase.Error || _self._room?.State == Phase.Lost)));
 
         [HarmonyPrefix, HarmonyPatch(typeof(RDInput), "GetState")]
         private static bool MenuState(ref bool __result)
@@ -43,12 +45,28 @@ namespace Duet
         private static bool MenuJump() => !MenuInput;
 
         [HarmonyPrefix, HarmonyPatch(typeof(scrController), "WaitForStartCo")]
-        private static void PracticeStart(scrController __instance, ref int seqID)
+        private static void ChooseStart(scrController __instance, ref int seqID)
         {
-            if (!Owned || _self._room?.State != Phase.Loading || !_self._room.Practice ||
-                !__instance.gameworld || !GCS.practiceMode) return;
+            if (!Owned || _self._room?.State != Phase.Loading || !__instance.gameworld) return;
             var r = _self._room;
+            __instance.noFail = r.NoFail;
             var floors = ADOBase.lm?.listFloors;
+            if (!r.Practice)
+            {
+                if (r.Resume == 0)
+                {
+                    GCS.checkpointNum = seqID = 0;
+                    return;
+                }
+                if (floors == null || r.Resume >= floors.Count - 1 || floors[r.Resume].freeroam || floors[r.Resume].midSpin)
+                {
+                    r.Abort("체크포인트에서 다시 시작할 수 없어요.");
+                    return;
+                }
+                GCS.checkpointNum = seqID = r.Resume;
+                return;
+            }
+            if (!GCS.practiceMode) return;
             if (floors == null || r.PracticeEnd >= floors.Count)
             {
                 r.Abort("연습 구간이 곡의 길이를 벗어났어요.");
@@ -87,7 +105,9 @@ namespace Duet
         private static bool FilterInput(scrPlayer __instance, bool isAuto)
         {
             if (!Live || isAuto || __instance != ADOBase.controller.playerOne || __instance.currFloor == null) return true;
-            return _self.Mine(__instance);
+            if (_self.Mine(__instance)) return true;
+            _self.NotePartnerTap(__instance);
+            return false;
         }
 
         [HarmonyPostfix, HarmonyPatch(typeof(scrMarginTracker), "AddHit")]
@@ -96,6 +116,12 @@ namespace Duet
             if (!Live) return;
             var p = ADOBase.controller.playerOne;
             if (p.marginTracker != __instance || p.currFloor == null || !_self.Mine(p)) return;
+            if (_self._room.NoFail && (hit == HitMargin.FailMiss || hit == HitMargin.FailOverload ||
+                hit == HitMargin.FailedFloor))
+            {
+                _self._room.Miss(p.currFloor.seqID + 1);
+                return;
+            }
             if (hit != HitMargin.VeryEarly && hit != HitMargin.EarlyPerfect && hit != HitMargin.PerfectMinus &&
                 hit != HitMargin.XPerfect && hit != HitMargin.PerfectPlus && hit != HitMargin.LatePerfect && hit != HitMargin.VeryLate) return;
             if (p.currFloor.nextfloor != null && (p.currFloor.nextfloor.midSpin || p.currFloor.nextfloor.auto)) return;
@@ -124,19 +150,45 @@ namespace Duet
         {
             if (Live) _self.Fail();
         }
-        [HarmonyPrefix, HarmonyPatch(typeof(scrController), "OnLandOnPortal")]
-        private static bool FinishTogether(scrController __instance)
+        [HarmonyPostfix, HarmonyPatch(typeof(ffxCheckpoint), "StartEffect")]
+        private static void Reached(ffxCheckpoint __instance)
         {
-            if (!Owned) return true;
-            if (Live)
+            if (!Live || _self._room.Practice || ADOBase.controller.currentState != States.PlayerControl) return;
+            // Effects run just before currFloor is updated. Speed trials can leave the native save at zero.
+            var floor = __instance.GetComponentInParent<scrFloor>();
+            if (floor == null || floor.nextfloor == null) return;
+            int tile = floor.seqID;
+            int pivot = GCS.checkpointNum;
+            if (pivot <= _self._room.Checkpoint || pivot <= _self._room.Resume || pivot > tile)
+                pivot = (int)Math.Max(0, tile - Math.Abs((long)__instance.checkpointTileOffset));
+            if (pivot > _self._room.Resume) _self._room.CheckpointReached(pivot);
+        }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(scrController), "OnLandOnPortal")]
+        private static bool FinishTogether(scrController __instance, scrPlanet planetThatWon,
+            Portal portalDestination, string portalArguments)
+        {
+            if (!Owned || _self._showingClear) return true;
+            if (!Live) return false;
+            var r = _self._room;
+            if (r.Practice)
             {
-                _self._room.Finish();
-                // A practice portal can precede more playable tiles. Stop before the next miss.
-                __instance.paused = true;
-                __instance.audioPaused = true;
+                // Mid-song practice portals must stop before the next playable tile.
+                __instance.paused = __instance.audioPaused = true;
             }
+            else
+            {
+                // Let the song continue. Only enter the native end sequence after both finish.
+                _self._clearPlanet = planetThatWon;
+                _self._clearArgs = portalArguments;
+            }
+            r.Finish();
             return false;
         }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(scrController), "PortalTravelAction")]
+        private static bool StayTogether() => !Owned || _self._leaving;
+
         [HarmonyPrefix, HarmonyPatch(typeof(scrController), "SaveProgress")]
         private static bool Save() => !Owned;
         [HarmonyPrefix, HarmonyPatch(typeof(scrMistakesManager), "LoadCheckpointProgress")]

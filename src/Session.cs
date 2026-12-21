@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Duet
 {
@@ -9,7 +10,11 @@ namespace Duet
     internal sealed class Score
     {
         private readonly List<(int tile, int offset, bool exact)> _events = new List<(int, int, bool)>();
+        private readonly HashSet<int> _overlapTiles = new HashSet<int>();
+        private readonly HashSet<int> _missTiles = new HashSet<int>();
         public int Count => _events.Count;
+        public int Overlaps => _overlapTiles.Count;
+        public int Misses => _missTiles.Count;
         public int Exact, Deaths;
         public int Offset => Count == 0 ? 0 : _events[Count - 1].offset;
         public int Tile => Count == 0 ? 0 : _events[Count - 1].tile;
@@ -20,18 +25,24 @@ namespace Duet
             if (exact) Exact++;
         }
         // Later hits may have been predicted while the failure was in flight.
-        public void Truncate(int firstMiss)
+        public bool Overlap(int tile) => tile > 0 && _overlapTiles.Add(tile);
+        public bool Miss(int tile) => tile > 0 && _missTiles.Add(tile);
+        public void TruncateAfter(int pivot)
         {
-            while (Tile >= firstMiss)
+            while (Count > 0 && Tile > pivot)
             {
                 if (_events[Count - 1].exact) Exact--;
                 _events.RemoveAt(Count - 1);
             }
+            _overlapTiles.RemoveWhere(t => t > pivot);
+            _missTiles.RemoveWhere(t => t > pivot);
         }
         public void Clear(bool newSong)
         {
             _events.Clear();
             Exact = 0;
+            _overlapTiles.Clear();
+            _missTiles.Clear();
             if (newSong) Deaths = 0;
         }
     }
@@ -53,6 +64,11 @@ namespace Duet
         public int PracticeFirst { get; private set; } = 1;
         public int PracticeLength { get; private set; } = 20;
         public int PracticeEnd => PracticeFirst + PracticeLength - 1;
+        public bool NoFail { get; private set; }
+        public int Resume { get; private set; }
+        public int Checkpoint { get; private set; }
+        public bool CleanDuet => State == Phase.Won && Resume == 0 && Fire.Count > 0 && Ice.Count > 0 &&
+            Fire.Overlaps == 0 && Ice.Overlaps == 0 && Fire.Misses == 0 && Ice.Misses == 0;
         public string Error { get; private set; }
         public int Rtt { get; private set; } = -1;
         public long StartAt { get; private set; }
@@ -71,7 +87,10 @@ namespace Duet
         private long _heard, _nextPing, _ping = -1, _offset, _bestTime, _deadline;
         private bool _finished, _otherFinished, _synced;
         private int _best = int.MaxValue;
-        private const string Hello = "DUET3";
+        private int _localCheckpoint, _remoteCheckpoint;
+        private readonly HashSet<int> _localCheckpoints = new HashSet<int>();
+        private readonly HashSet<int> _remoteCheckpoints = new HashSet<int>();
+        private const string Hello = "DUET4";
 
         public Session(bool host, Action<string> send, Func<long> clock)
         {
@@ -122,14 +141,19 @@ namespace Duet
             Send("color|" + (red ? "r" : "b"));
         }
 
-        public void Offer(string song, int percent, bool practice, int first = 1, int length = 20)
+        public void Offer(string song, int percent, bool practice, int first = 1, int length = 20, bool noFail = false, int resume = 0)
         {
             if (!Host || !Paired || Busy || !ValidSong(song) || !ValidSpeed(percent)) return;
             if (!practice) { first = 1; length = 20; }
             if (!ValidRange(first, length)) return;
-            Begin(Round + 1, song, percent, practice, first, length);
-            Send("song|" + song + "|" + percent + "|" + (practice ? "1" : "0") + "|" + (Red ? "r" : "b") + "|" + first + "|" + length);
+            if (!ValidResume(song, percent, practice, noFail, resume)) return;
+            Begin(Round + 1, song, percent, practice, first, length, noFail, resume);
+            Send("song|" + song + "|" + percent + "|" + (practice ? "1" : "0") + "|" + (Red ? "r" : "b") + "|" + first + "|" + length + "|" + (noFail ? "1" : "0") + "|" + resume);
         }
+        private bool ValidResume(string song, int speed, bool practice, bool noFail, int resume) => resume >= 0 &&
+            (resume == 0 || (State == Phase.Lost && !practice && !Practice && Song == song && Speed == speed && NoFail == noFail &&
+                resume < FailedAt && (Host ? Checkpoint == resume :
+                    _localCheckpoints.Contains(resume) && _remoteCheckpoints.Contains(resume))));
         private static bool ValidSong(string song)
         {
             if (song == null || song.Length < 3 || song.Length > 24 || song[1] != ':') return false;
@@ -147,16 +171,28 @@ namespace Duet
         private static bool ValidRange(int first, int length) =>
             first >= 1 && length >= 1 && first + (long)length - 1 <= 1000000;
 
-        private void Begin(int round, string song, int speed, bool practice, int first, int length)
+        private void Begin(int round, string song, int speed, bool practice, int first, int length, bool noFail, int resume)
         {
-            Fire.Clear(Song != song);
-            Ice.Clear(Song != song);
+            bool retry = resume > 0 && Song == song && !Practice && !practice;
+            if (retry)
+            {
+                Fire.TruncateAfter(resume);
+                Ice.TruncateAfter(resume);
+            }
+            else
+            {
+                Fire.Clear(Song != song);
+                Ice.Clear(Song != song);
+            }
+            ResetCheckpoints(resume);
             Round = round;
             Song = song;
             Speed = speed;
             Practice = practice;
             PracticeFirst = first;
             PracticeLength = length;
+            NoFail = noFail;
+            Resume = resume;
             _finished = _otherFinished = _synced = Paused = false;
             FailedAt = 0;
             _mine = _theirs = Error = null;
@@ -179,8 +215,41 @@ namespace Duet
         public void Miss(int tile)
         {
             if (State != Phase.Playing || tile < 1) return;
+            if (NoFail)
+            {
+                if (_local.Miss(tile)) Send("miss|" + tile);
+                return;
+            }
             Lose(tile, Red);
             Send("miss|" + tile);
+        }
+        public void Overlap(int tile)
+        {
+            if (State != Phase.Playing || tile < 1) return;
+            if (_local.Overlap(tile)) Send("overlap|" + tile);
+        }
+        public void CheckpointReached(int tile)
+        {
+            if (State != Phase.Playing || Practice || tile < 1 || tile > 10000000 || tile <= _localCheckpoint) return;
+            _localCheckpoint = tile;
+            _localCheckpoints.Add(tile);
+            RecomputeCheckpoint();
+            Send("cp|" + tile);
+        }
+        private void ResetCheckpoints(int resume = 0)
+        {
+            _localCheckpoints.Clear();
+            _remoteCheckpoints.Clear();
+            _localCheckpoint = _remoteCheckpoint = Checkpoint = resume;
+            if (resume == 0) return;
+            _localCheckpoints.Add(resume);
+            _remoteCheckpoints.Add(resume);
+        }
+        private void RecomputeCheckpoint()
+        {
+            Checkpoint = 0;
+            foreach (int tile in _localCheckpoints)
+                if (tile <= _remoteCheckpoint && _remoteCheckpoints.Contains(tile) && (FailedAt == 0 || tile < FailedAt)) Checkpoint = Math.Max(Checkpoint, tile);
         }
         private void Lose(int tile, bool red)
         {
@@ -193,8 +262,12 @@ namespace Duet
             else if (!Active && State != Phase.Countdown) return;
             FailedRed = red;
             FailedAt = tile;
-            Fire.Truncate(tile);
-            Ice.Truncate(tile);
+            Fire.TruncateAfter(tile - 1);
+            Ice.TruncateAfter(tile - 1);
+            _localCheckpoints.RemoveWhere(t => t >= tile); _remoteCheckpoints.RemoveWhere(t => t >= tile);
+            _localCheckpoint = _localCheckpoints.Count == 0 ? 0 : _localCheckpoints.Max();
+            _remoteCheckpoint = _remoteCheckpoints.Count == 0 ? 0 : _remoteCheckpoints.Max();
+            RecomputeCheckpoint();
             (red ? Fire : Ice).Deaths++;
             State = Phase.Lost;
         }
@@ -223,6 +296,7 @@ namespace Duet
         {
             if (!Paired || State == Phase.Lobby) return;
             State = Phase.Lobby;
+            ResetCheckpoints();
             Send("lobby");
         }
         public void Close(string reason = null)
@@ -237,7 +311,7 @@ namespace Duet
             if (State == Phase.Closed || string.IsNullOrEmpty(message) || message.Length > 170) return;
             var a = message.Split('|');
             long now = _clock();
-            if (State == Phase.Pairing && a.Length == 4 && (a[0] == "DUET1" || a[0] == "DUET2") && Guid.TryParseExact(a[2], "N", out _))
+            if (State == Phase.Pairing && a.Length == 4 && (a[0] == "DUET1" || a[0] == "DUET2" || a[0] == "DUET3") && Guid.TryParseExact(a[2], "N", out _))
             {
                 Close("친구와 듀엣 버전이 달라요. 둘 다 최신 버전으로 설치해 주세요.");
                 return;
@@ -283,19 +357,22 @@ namespace Duet
                 return;
             }
             // The offer includes the final selection even if the lobby preview has not arrived yet.
-            if (op == "song" && !Host && !Busy && round == Round + 1 && a.Length == 9 && ValidSong(a[3])
+            if (op == "song" && !Host && !Busy && round == Round + 1 && a.Length == 11 && ValidSong(a[3])
                 && int.TryParse(a[4], out int speed) && ValidSpeed(speed) && (a[5] == "0" || a[5] == "1")
                 && (a[6] == "r" || a[6] == "b")
                 && int.TryParse(a[7], NumberStyles.None, CultureInfo.InvariantCulture, out int first)
                 && int.TryParse(a[8], NumberStyles.None, CultureInfo.InvariantCulture, out int length)
-                && ValidRange(first, length) && (a[5] == "1" || (first == 1 && length == 20)))
+                && ValidRange(first, length) && (a[5] == "1" || (first == 1 && length == 20))
+                && (a[9] == "0" || a[9] == "1") && int.TryParse(a[10], NumberStyles.None, CultureInfo.InvariantCulture, out int resume)
+                && ValidResume(a[3], speed, a[5] == "1", a[9] == "1", resume)
+                && (resume == 0 || Red == (a[6] == "b")))
             {
                 Red = a[6] == "b";
-                Begin(round, a[3], speed, a[5] == "1", first, length);
+                Begin(round, a[3], speed, a[5] == "1", first, length, a[9] == "1", resume);
                 return;
             }
             if (round != Round || round == 0) return;
-            if (op == "lobby") { State = Phase.Lobby; return; }
+            if (op == "lobby") { State = Phase.Lobby; ResetCheckpoints(); return; }
             if (op == "abort" && Busy) { Error = "친구 쪽에서 플레이를 중단했어요."; State = Phase.Error; return; }
             if (State == Phase.Loading)
             {
@@ -309,12 +386,28 @@ namespace Duet
                 }
                 return;
             }
-            if (op == "miss" && a.Length == 4 && int.TryParse(a[3], out int lost) && lost > 0 && lost < 10000000) Lose(lost, !Red);
             if (!Active && State != Phase.Countdown && State != Phase.Lost) return;
+            // A failure or local finish can overtake an earlier remote event.
+            if (op == "cp" && !Practice && a.Length == 4 && int.TryParse(a[3], out int cp) &&
+                cp > _remoteCheckpoint && cp < 10000000 && (FailedAt == 0 || cp < FailedAt))
+            {
+                _remoteCheckpoint = cp;
+                _remoteCheckpoints.Add(cp);
+                RecomputeCheckpoint();
+                return;
+            }
+            if (op == "miss" && a.Length == 4 && int.TryParse(a[3], out int lost) && lost > 0 && lost < 10000000)
+            {
+                if (NoFail) _remote.Miss(lost);
+                else Lose(lost, !Red);
+                return;
+            }
             // A received judgement changes statistics only. Never replay a key press or a sound.
             if (op == "hit" && a.Length == 6 && int.TryParse(a[3], out int tile) && tile > 0 && tile < 10000000 && (FailedAt == 0 || tile < FailedAt) &&
                 int.TryParse(a[4], out int ms) && Math.Abs((long)ms) <= 10000 && (a[5] == "1" || a[5] == "0"))
                 _remote.Add(tile, ms, a[5] == "1");
+            if (op == "overlap" && a.Length == 4 && int.TryParse(a[3], out int overlapTile) && overlapTile > 0 && overlapTile < 10000000 && (FailedAt == 0 || overlapTile < FailedAt))
+                _remote.Overlap(overlapTile);
             if (State == Phase.Lost) return;
             if (op == "end")
             {
