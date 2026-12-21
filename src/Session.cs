@@ -50,6 +50,9 @@ namespace Duet
         public string Song { get; private set; }
         public int Speed { get; private set; }
         public bool Practice { get; private set; }
+        public int PracticeFirst { get; private set; } = 1;
+        public int PracticeLength { get; private set; } = 20;
+        public int PracticeEnd => PracticeFirst + PracticeLength - 1;
         public string Error { get; private set; }
         public int Rtt { get; private set; } = -1;
         public long StartAt { get; private set; }
@@ -68,7 +71,7 @@ namespace Duet
         private long _heard, _nextPing, _ping = -1, _offset, _bestTime, _deadline;
         private bool _finished, _otherFinished, _synced;
         private int _best = int.MaxValue;
-        private const string Hello = "DUET2";
+        private const string Hello = "DUET3";
 
         public Session(bool host, Action<string> send, Func<long> clock)
         {
@@ -119,11 +122,13 @@ namespace Duet
             Send("color|" + (red ? "r" : "b"));
         }
 
-        public void Offer(string song, int percent, bool practice)
+        public void Offer(string song, int percent, bool practice, int first = 1, int length = 20)
         {
             if (!Host || !Paired || Busy || !ValidSong(song) || !ValidSpeed(percent)) return;
-            Begin(Round + 1, song, percent, practice);
-            Send("song|" + song + "|" + percent + "|" + (practice ? "1" : "0") + "|" + (Red ? "r" : "b"));
+            if (!practice) { first = 1; length = 20; }
+            if (!ValidRange(first, length)) return;
+            Begin(Round + 1, song, percent, practice, first, length);
+            Send("song|" + song + "|" + percent + "|" + (practice ? "1" : "0") + "|" + (Red ? "r" : "b") + "|" + first + "|" + length);
         }
         private static bool ValidSong(string song)
         {
@@ -139,7 +144,10 @@ namespace Duet
         }
         private static bool ValidSpeed(int speed) => speed >= 25 && speed <= 300;
 
-        private void Begin(int round, string song, int speed, bool practice)
+        private static bool ValidRange(int first, int length) =>
+            first >= 1 && length >= 1 && first + (long)length - 1 <= 1000000;
+
+        private void Begin(int round, string song, int speed, bool practice, int first, int length)
         {
             Fire.Clear(Song != song);
             Ice.Clear(Song != song);
@@ -147,6 +155,8 @@ namespace Duet
             Song = song;
             Speed = speed;
             Practice = practice;
+            PracticeFirst = first;
+            PracticeLength = length;
             _finished = _otherFinished = _synced = Paused = false;
             FailedAt = 0;
             _mine = _theirs = Error = null;
@@ -227,7 +237,7 @@ namespace Duet
             if (State == Phase.Closed || string.IsNullOrEmpty(message) || message.Length > 170) return;
             var a = message.Split('|');
             long now = _clock();
-            if (State == Phase.Pairing && a.Length == 4 && a[0] == "DUET1" && Guid.TryParseExact(a[2], "N", out _))
+            if (State == Phase.Pairing && a.Length == 4 && (a[0] == "DUET1" || a[0] == "DUET2") && Guid.TryParseExact(a[2], "N", out _))
             {
                 Close("친구와 듀엣 버전이 달라요. 둘 다 최신 버전으로 설치해 주세요.");
                 return;
@@ -273,12 +283,15 @@ namespace Duet
                 return;
             }
             // The offer includes the final selection even if the lobby preview has not arrived yet.
-            if (op == "song" && !Host && !Busy && round == Round + 1 && a.Length == 7 && ValidSong(a[3])
+            if (op == "song" && !Host && !Busy && round == Round + 1 && a.Length == 9 && ValidSong(a[3])
                 && int.TryParse(a[4], out int speed) && ValidSpeed(speed) && (a[5] == "0" || a[5] == "1")
-                && (a[6] == "r" || a[6] == "b"))
+                && (a[6] == "r" || a[6] == "b")
+                && int.TryParse(a[7], NumberStyles.None, CultureInfo.InvariantCulture, out int first)
+                && int.TryParse(a[8], NumberStyles.None, CultureInfo.InvariantCulture, out int length)
+                && ValidRange(first, length) && (a[5] == "1" || (first == 1 && length == 20)))
             {
                 Red = a[6] == "b";
-                Begin(round, a[3], speed, a[5] == "1");
+                Begin(round, a[3], speed, a[5] == "1", first, length);
                 return;
             }
             if (round != Round || round == 0) return;

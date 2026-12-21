@@ -269,9 +269,69 @@ static class Tests
         Check.Eq(0, host.Fire.Deaths + host.Ice.Deaths, "new song did not clear cumulative deaths");
         Check.Eq(0, guest.Fire.Deaths + guest.Ice.Deaths, "new song did not clear guest cumulative deaths");
     }
+    static void PracticeRangeRoundTripsAndRetries()
+    {
+        var n = new Network(35); Pair(n);
+        n.Red.Offer("b:1-X", 125, true, 7, 32);
+        Check.Eq(7, n.Red.PracticeFirst, "host practice start was not stored");
+        Check.Eq(32, n.Red.PracticeLength, "host practice length was not stored");
+        Check.Eq(38, n.Red.PracticeEnd, "host practice end was not inclusive");
+        n.Until(() => n.Blue.State == Phase.Loading);
+        Check.Eq(7, n.Blue.PracticeFirst, "practice start was not transmitted");
+        Check.Eq(32, n.Blue.PracticeLength, "practice length was not transmitted");
+        Check.Eq(38, n.Blue.PracticeEnd, "guest practice end was not inclusive");
+        n.Blue.Loaded("same"); n.Red.Loaded("same");
+        n.Until(() => n.Red.State == Phase.Playing && n.Blue.State == Phase.Playing, 15000);
+
+        n.Red.Return(); n.Until(() => n.Blue.State == Phase.Lobby);
+        n.Red.Offer("b:1-X", 100, true, 2, 4);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        Check.Eq(2, n.Red.PracticeFirst, "retry kept stale practice start");
+        Check.Eq(4, n.Red.PracticeLength, "retry kept stale practice length");
+        Check.Eq(5, n.Blue.PracticeEnd, "retry range did not reach guest");
+
+        n.Red.Return(); n.Until(() => n.Blue.State == Phase.Lobby);
+        n.Red.Offer("b:1-X", 100, false);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        Check.Eq(1, n.Red.PracticeFirst, "non-practice host start default changed");
+        Check.Eq(20, n.Red.PracticeLength, "non-practice host length default changed");
+        Check.Eq(1, n.Blue.PracticeFirst, "non-practice defaults were not transmitted");
+        Check.Eq(20, n.Blue.PracticeLength, "non-practice defaults were not transmitted");
+    }
+    static void PracticeRangeRejectsInvalidOffersAndLegacyProtocol()
+    {
+        var n = new Network(0); Pair(n);
+        int sent = n.RedSent;
+        n.Red.Offer("b:1-X", 100, true, 0, 20);
+        n.Red.Offer("b:1-X", 100, true, 1, 0);
+        n.Red.Offer("b:1-X", 100, true, 999_982, 20);
+        Check.Eq(Phase.Lobby, n.Red.State, "invalid local practice range changed state");
+        Check.Eq(sent, n.RedSent, "invalid local practice range was sent");
+
+        // Queue a maximum-boundary valid offer to obtain the current session key. The packet has
+        // not yet been delivered, so malformed variants can be tested against the guest's lobby.
+        n.Red.Offer("b:1-X", 100, true, 999_981, 20);
+        string[] header = n.HostPacket("song").Split('|');
+        string key = header[0];
+        string round = header[1];
+        n.Blue.Receive(key + "|" + round + "|song|b:1-X|100|1|r|0|20");
+        Check.Eq(Phase.Lobby, n.Blue.State, "peer offer with zero start was accepted");
+        n.Blue.Receive(key + "|" + round + "|song|b:1-X|100|1|r|1|0");
+        Check.Eq(Phase.Lobby, n.Blue.State, "peer offer with zero length was accepted");
+        n.Blue.Receive(key + "|" + round + "|song|b:1-X|100|1|r|999982|20");
+        Check.Eq(Phase.Lobby, n.Blue.State, "peer offer whose end exceeds limit was accepted");
+        n.Until(() => n.Blue.State == Phase.Loading);
+        Check.Eq(1_000_000, n.Blue.PracticeEnd, "maximum valid practice end was rejected or changed");
+
+        var old = new Network(0, create: false);
+        var guest = new Session(false, _ => { }, () => old.Now);
+        guest.Receive("DUET2|r|0123456789abcdef0123456789abcdef|old-peer");
+        Check.Eq(Phase.Closed, guest.State, "older practice protocol did not close pairing");
+        Check.Is(guest.Error?.Contains("듀엣 버전", StringComparison.Ordinal) == true, "protocol mismatch did not explain the required update");
+    }
     public static void Main()
     {
-        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths };
+        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }

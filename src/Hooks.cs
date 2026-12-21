@@ -7,7 +7,7 @@ namespace Duet
     [HarmonyPatch]
     public sealed partial class Plugin
     {
-        private static bool Owned => _self != null && _self._owned;
+        internal static bool Owned => _self != null && _self._owned;
         private static bool Live => Owned && _self._room?.State == Phase.Playing && _self._go;
         private bool Mine(scrPlayer player)
         {
@@ -41,6 +41,29 @@ namespace Duet
         }
         [HarmonyPrefix, HarmonyPatch(typeof(scnLevelSelect), "JumpAndWipeWithKey")]
         private static bool MenuJump() => !MenuInput;
+
+        [HarmonyPrefix, HarmonyPatch(typeof(scrController), "WaitForStartCo")]
+        private static void PracticeStart(scrController __instance, ref int seqID)
+        {
+            if (!Owned || _self._room?.State != Phase.Loading || !_self._room.Practice ||
+                !__instance.gameworld || !GCS.practiceMode) return;
+            var r = _self._room;
+            var floors = ADOBase.lm?.listFloors;
+            if (floors == null || r.PracticeEnd >= floors.Count)
+            {
+                r.Abort("연습 구간이 곡의 길이를 벗어났어요.");
+                return;
+            }
+            int pivot = r.PracticeFirst - 1;
+            if (floors[pivot].freeroam || floors[pivot].midSpin ||
+                floors[r.PracticeEnd].freeroam || floors[r.PracticeEnd].midSpin)
+            {
+                r.Abort("일반 타일에서 연습을 시작하고 끝내 주세요.");
+                return;
+            }
+            seqID = pivot;
+            GCS.checkpointNum = pivot;
+        }
 
         [HarmonyPrefix, HarmonyPatch(typeof(scrPlayerManager), "AnyValidInputWasTriggered")]
         private static bool StartTogether(ref bool __result)

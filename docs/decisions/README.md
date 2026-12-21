@@ -7,3 +7,5 @@
 | Clear | Two independent finishes | Last-note failure can still be in transit. |
 | Verification | Separate deterministic tests, two actual local game processes and two-account tests | The first two cannot establish external Steam connectivity. |
 | Distribution | Public source and Windows package of original code plus unmodified loader with notices | No game files or levels distributed. |
+| Practice | Transmit a one-based start and length. Validate the level before starting. | The portal is created with an absolute index. Audio scheduling later needs the relative count. A single-tile retry at the very end of 1-1 reproduced the distinction. |
+| Workshop | Retain external distribution pending a supported way to activate code in a stock game. | [Steam, community examples and sample limitations](../workshop.md). A subscription delivers data. Code activation requires a loader. |
