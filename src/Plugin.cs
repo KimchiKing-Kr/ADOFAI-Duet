@@ -8,7 +8,7 @@ using ADOFAI;
 
 namespace Duet
 {
-    [BepInPlugin(Id, "Duet", "0.5.0")]
+    [BepInPlugin(Id, "Duet", "0.6.0")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private const string Id = "kr.kimchiking.adofai.duet";
@@ -51,7 +51,7 @@ namespace Duet
             _patches?.UnpatchSelf();
             if (_glow != null) Destroy(_glow);
             if (_orb != null) Destroy(_orb);
-            if (_font != null) Destroy(_font);
+            _rooms.Dispose();
             _link.Dispose();
             _self = null;
         }
@@ -65,10 +65,19 @@ namespace Duet
             _requestedRound = 0;
             _last = Phase.Pairing;
             _room = new Session(_host, _link.Send, Now);
+            _lastActivity = Now();
         }
 
         private void Disconnect()
         {
+            _rooms.Leave();
+            _inRoom = _showOptions = _waitingApproval = false;
+            _boundPeer = 0;
+            _friend = null;
+            _confirmKick = _guestReady = false;
+            _adoptScene = 0;
+            _approvedSong = _pendingSong = null;
+            _pageMode = Page.Home;
             // Allow Steam to flush the reliable departure message before closing the channel.
             bool notify = _room != null && _room.Paired;
             _room?.Close();
@@ -99,6 +108,9 @@ namespace Duet
         private bool _pausedByMenu;
         private void ToggleMenu()
         {
+            if (_waitingApproval) return;
+            _showOptions = false;
+            _inputAfter = Now() + 160;
             _open = !_open;
             if (!Live) return;
             if (_open) _pausedByMenu = !_room.Paused;
@@ -114,8 +126,11 @@ namespace Duet
                     _closeAt = 0;
                     _link.Disconnect();
                 }
-                if (Input.GetKeyDown(KeyCode.F8)) ToggleMenu();
-                if (!_leaving && _open && _room != null && _room.Host && (_room.State == Phase.Lost || _room.State == Phase.Won) &&
+                PollRooms();
+                if (Input.GetKeyDown(KeyCode.F8) && _room?.State != Phase.Lost && _room?.State != Phase.Won) ToggleMenu();
+                if (!_open && _room != null && _room.State == Phase.Lobby && _pendingSong != null &&
+                    Input.GetKeyDown(KeyCode.Escape)) { _pendingSong = null; _open = true; }
+                if (!_leaving && _room != null && _room.Host && (_room.State == Phase.Lost || _room.State == Phase.Won) &&
                     Input.GetKeyDown(KeyCode.R)) Retry(_room, true);
                 if (_leaving && SceneManager.GetActiveScene().handle != _oldScene && ADOBase.controller != null && !ADOBase.controller.gameworld)
                 {
@@ -132,6 +147,7 @@ namespace Duet
                 }
                 if (_room == null) return;
                 var r = _room;
+                if (r.PartnerMark == null) r.PartnerMark = ReceivePartnerMark;
                 if (_link.SendFailed)
                 {
                     _message = "Steam에서 메시지를 보낼 수 없어 연결을 종료했어요.";
@@ -152,7 +168,17 @@ namespace Duet
                 {
                     Logger.LogInfo("Round " + r.Round + " " + r.State);
                     _last = r.State;
-                    if (r.State == Phase.Lobby && _owned) LeaveLevel();
+                    _waitingApproval = _details = _showOptions = false;
+                    if (r.State == Phase.Lobby)
+                    {
+                        if (_owned) LeaveLevel();
+                        _pendingSong = null;
+                        if (_rooms.Active)
+                        {
+                            if (r.Host) r.ChooseColor(_wantedRed);
+                            else _rooms.SetReady(false);
+                        }
+                    }
                     _resultsAt = 0;
                     if (r.State == Phase.Error || r.State == Phase.Lobby) _open = true;
                     if (r.State == Phase.Lost || r.State == Phase.Won)
@@ -164,9 +190,10 @@ namespace Duet
                     if (r.State == Phase.Loading || r.State == Phase.Countdown || r.State == Phase.Playing) _open = false;
                 }
                 if (_resultsAt != 0 && Now() >= _resultsAt) { _open = true; _resultsAt = 0; }
-                if (r.State == Phase.Lobby) return;
+                if (r.State == Phase.Lobby) { TrackSelection(r); return; }
                 if (r.State == Phase.Loading && r.Round != _requestedRound)
                 {
+                    if (_waitingApproval || AwaitConsent(r)) return;
                     _requestedRound = r.Round;
                     _oldScene = SceneManager.GetActiveScene().handle;
                     _playScene = 0;
@@ -181,7 +208,16 @@ namespace Duet
                         _previousPracticeLength = GCS.practiceLength;
                     }
                     _owned = true;
-                    _songs.Request(r.Song);
+                    if (_adoptScene != 0 && _adoptScene == _oldScene && r.Host && Selected() == r.Song)
+                    {
+                        _playScene = _oldScene;
+                        _oldScene = -1;
+                        _canReady = Now();
+                        RDC.auto = RDC.useOldAuto = false;
+                        GCS.useNoFail = r.NoFail;
+                    }
+                    else _songs.Request(r.Song);
+                    _adoptScene = 0;
                 }
                 if (!_owned) return;
                 var c = ADOBase.controller;

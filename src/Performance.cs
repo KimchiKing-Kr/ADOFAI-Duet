@@ -11,17 +11,18 @@ namespace Duet
         private bool _showingClear;
         private scrFloor _partnerBeat;
         private PartnerPresses _presses;
-        private int _shownCheckpoint;
-        private long _checkpointUntil;
+        private int _damageTile, _damageCount;
+
 
         private void ResetRoundEffects()
         {
             _clearPlanet = null;
             _clearArgs = null;
             _partnerBeat = null;
-            _shownCheckpoint = 0;
+            ResetPartnerMarks();
             _presses = default;
-            _checkpointUntil = _resultsAt = 0;
+            _damageTile = _damageCount = 0;
+            _resultsAt = 0;
         }
 
         private void ShowClear()
@@ -45,11 +46,6 @@ namespace Duet
         private void WatchTurn(scrPlayer player)
         {
             if (player?.currFloor == null || player.planetarySystem?.chosenPlanet == null) return;
-            if (_room.Checkpoint > _shownCheckpoint)
-            {
-                _shownCheckpoint = _room.Checkpoint;
-                if (_shownCheckpoint > _room.Resume) _checkpointUntil = Now() + 1350;
-            }
             // Auto motion can bypass scrPlayer.Hit for a physical press.
             // Keep the last partner tile for presses just after that automatic landing.
             if (!Mine(player)) _partnerBeat = player.currFloor.nextfloor;
@@ -85,7 +81,23 @@ namespace Duet
                     return false;
             }
             int total = _presses.Observe(tile, Time.frameCount, polled, fromHit);
-            if (total != 0) _room.Overlap(tile, total);
+            if (total == 0) return true;
+            _room.Overlap(tile, total);
+            if (_damageTile != tile) { _damageTile = tile; _damageCount = 0; }
+            // Native damage owns both the overload threshold and its per-frame recovery.
+            while (_damageCount < total && Live)
+            {
+                _damageCount++;
+                _room.Overpress(tile, WireGrade(HitMargin.OverPress));
+                if (!player.OnDamage(false, false, false, HitMargin.OverPress)) continue;
+                _room.Overload(tile);
+                if (!_room.NoFail)
+                {
+                    _killed = true;
+                    player.Die(true, false, null, false);
+                    break;
+                }
+            }
             return true;
         }
 
@@ -94,8 +106,6 @@ namespace Duet
             var c = ADOBase.controller;
             if (!Live || c == null || c.paused || _room.Paused ||
                 (c.currentState != States.PlayerControl && c.currentState != States.Countdown)) return;
-            if (Now() < _checkpointUntil)
-                Label(new Rect(width * .5f - 190, height * .80f, 380, 34), "체크포인트  " + _shownCheckpoint, Gold, 20, TextAnchor.MiddleCenter);
             var player = c.playerOne;
             if (player?.currFloor == null || player.planetarySystem?.chosenPlanet == null) return;
             var next = player.currFloor.nextfloor;
@@ -114,7 +124,7 @@ namespace Duet
             float x = point.x * width, y = (1f - point.y) * height;
             float offset = Mathf.Clamp(height / Mathf.Max(1f, cam.orthographicSize) * .32f, 16f, 64f);
             y -= offset;
-            var color = _room.Red ? Red : Blue;
+            var color = Readable(PlanetTint(_room.Red));
             if (!now)
             {
                 Disk(x, y - 5, 10, Ink);

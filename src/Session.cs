@@ -36,14 +36,14 @@ namespace Duet
             return true;
         }
         public bool Miss(int tile) => tile > 0 && _missTiles.Add(tile);
-        public void TruncateAfter(int pivot)
+        public void TruncateAfter(int pivot, bool keepLastOverlap = false)
         {
             while (Count > 0 && Tile > pivot)
             {
                 if (_events[Count - 1].exact) Exact--;
                 _events.RemoveAt(Count - 1);
             }
-            foreach (int tile in _overlapTiles.Keys.Where(t => t > pivot).ToArray())
+            foreach (int tile in _overlapTiles.Keys.Where(t => t > pivot + (keepLastOverlap ? 1 : 0)).ToArray())
             {
                 ExtraPresses -= _overlapTiles[tile];
                 _overlapTiles.Remove(tile);
@@ -87,6 +87,7 @@ namespace Duet
         public int Rtt { get; private set; } = -1;
         public long StartAt { get; private set; }
         public int FailedAt { get; private set; }
+        public bool Overloaded { get; private set; }
         public bool FailedRed { get; private set; }
         public bool Paused { get; private set; }
         public bool Active => State == Phase.Playing || State == Phase.Waiting;
@@ -95,6 +96,15 @@ namespace Duet
         public bool LocalFinish => _finished;
         public bool Ready => _mine != null;
         public bool PeerCountsPresses { get; private set; }
+        public bool PeerMarks { get; private set; }
+        public Action<int, int, int> PartnerMark;
+        public bool Retry { get; private set; }
+        public int IdleSeconds { get; private set; }
+        public string Preview { get; private set; }
+        public bool PeerIsPicking { get; private set; }
+        private long _waitingSince;
+        public bool LongWait => State == Phase.Waiting && _clock() - _waitingSince >= 1200;
+        public int CountdownSeconds => Math.Max(0, (int)((StartAt - _clock() + 999) / 1000));
         private readonly Action<string> _send;
         private readonly Func<long> _clock;
         private readonly string _nonce = Guid.NewGuid().ToString("N");
@@ -136,7 +146,7 @@ namespace Duet
                 if (Host && _mine != null && _theirs != null && Rtt >= 0 && _synced)
                 {
                     if (_mine != _theirs) { Abort("두 채보나 게임 설정이 달라요."); return; }
-                    StartAt = now + Math.Max(1800, 4 * Rtt + 500);
+                    StartAt = now + Math.Max(Retry && PeerMarks ? 650 : 1800, 4 * Rtt + 500);
                     State = Phase.Countdown;
                     Send("go|" + StartAt);
                 }
@@ -147,6 +157,12 @@ namespace Duet
                 State = Phase.Playing;
             }
             if (State == Phase.Waiting && !Paused && now > _deadline) Abort("친구의 완주를 확인하지 못했어요.");
+        }
+
+        public void ShowSelection(string key, int idle, bool picking)
+        {
+            if (!Host || State != Phase.Lobby || (key != null && !ValidSong(key))) return;
+            Send("view|" + (key ?? "") + "|" + Math.Min(86400, Math.Max(0, idle)) + "|" + (picking ? "1" : "0"));
         }
 
         public void ChooseColor(bool red)
@@ -188,6 +204,10 @@ namespace Duet
 
         private void Begin(int round, string song, int speed, bool practice, int first, int length, bool noFail, int resume)
         {
+            Retry = (State == Phase.Lost || State == Phase.Won) && song == Song;
+            Preview = null;
+            IdleSeconds = 0;
+            PeerIsPicking = false;
             bool retry = resume > 0 && Song == song && !Practice && !practice;
             if (retry)
             {
@@ -210,6 +230,7 @@ namespace Duet
             Resume = resume;
             _finished = _otherFinished = _synced = Paused = false;
             FailedAt = 0;
+            Overloaded = false;
             _mine = _theirs = Error = null;
             _deadline = _clock() + 150000;
             State = Phase.Loading;
@@ -220,14 +241,22 @@ namespace Duet
             _mine = signature;
             // 0.4.0 peers ignore this capability and only know distinct overlapped beats.
             Send("press-counts");
+            Send("visuals");
             Send("ready|" + signature);
             if (Rtt >= 0) Send("sync");
         }
-        public void Hit(int tile, int offset, bool exact)
+        public void Hit(int tile, int offset, bool exact) => Judge(tile, offset, exact, 0);
+        public void Judge(int tile, int offset, bool exact, int margin)
         {
             if (State != Phase.Playing || tile < 1 || tile <= _local.Tile || Math.Abs((long)offset) > 10000) return;
             _local.Add(tile, offset, exact);
-            Send("hit|" + tile + "|" + offset + "|" + (exact ? "1" : "0"));
+            Send("hit|" + tile + "|" + offset + "|" + (exact ? "1" : "0") +
+                (PeerMarks && margin >= 1 && margin <= 7 ? "|" + margin : ""));
+        }
+        public void Overpress(int tile, int margin)
+        {
+            if (PeerMarks && State == Phase.Playing && tile > 0 && tile < 10000000 &&
+                (margin == 9 || margin == 11 || margin == 13)) Send("x|" + tile + "|" + margin);
         }
         public void Miss(int tile)
         {
@@ -240,6 +269,14 @@ namespace Duet
             Lose(tile, Red);
             Send("miss|" + tile);
         }
+        public void Overload(int tile)
+        {
+            if (State != Phase.Playing || tile < 1 || tile >= 10000000) return;
+            if (NoFail || !PeerMarks) { Miss(tile); return; }
+            Lose(tile, Red, true);
+            Send("overload|" + tile);
+        }
+
         public void Overlap(int tile, int total = 1)
         {
             if (State != Phase.Playing || tile < 1 || tile >= 10000000 || !_local.Overlap(tile, total)) return;
@@ -268,7 +305,7 @@ namespace Duet
             foreach (int tile in _localCheckpoints)
                 if (tile <= _remoteCheckpoint && _remoteCheckpoints.Contains(tile) && (FailedAt == 0 || tile < FailedAt)) Checkpoint = Math.Max(Checkpoint, tile);
         }
-        private void Lose(int tile, bool red)
+        private void Lose(int tile, bool red, bool overload = false)
         {
             // Simultaneous losses converge on the earlier tile. Red breaks a tie.
             if (State == Phase.Lost)
@@ -279,8 +316,9 @@ namespace Duet
             else if (!Active && State != Phase.Countdown) return;
             FailedRed = red;
             FailedAt = tile;
-            Fire.TruncateAfter(tile - 1);
-            Ice.TruncateAfter(tile - 1);
+            Overloaded = overload;
+            Fire.TruncateAfter(tile - 1, overload && red);
+            Ice.TruncateAfter(tile - 1, overload && !red);
             _localCheckpoints.RemoveWhere(t => t >= tile); _remoteCheckpoints.RemoveWhere(t => t >= tile);
             _localCheckpoint = _localCheckpoints.Count == 0 ? 0 : _localCheckpoints.Max();
             _remoteCheckpoint = _remoteCheckpoints.Count == 0 ? 0 : _remoteCheckpoints.Max();
@@ -292,6 +330,7 @@ namespace Duet
         {
             if (State != Phase.Playing) return;
             _finished = true;
+            _waitingSince = _clock();
             State = _otherFinished ? Phase.Won : Phase.Waiting;
             _deadline = _clock() + 15000;
             Send("end");
@@ -373,6 +412,14 @@ namespace Duet
                 Red = a[3] == "b";
                 return;
             }
+            if (op == "view" && !Host && State == Phase.Lobby && round == Round && a.Length == 6 &&
+                (a[3].Length == 0 || ValidSong(a[3])) && int.TryParse(a[4], out int idle) && idle >= 0 && idle <= 86400)
+            {
+                Preview = a[3].Length == 0 ? null : a[3];
+                IdleSeconds = idle;
+                PeerIsPicking = a[5] == "1";
+                return;
+            }
             // The offer includes the final selection even if the lobby preview has not arrived yet.
             if (op == "song" && !Host && !Busy && round == Round + 1 && a.Length == 11 && ValidSong(a[3])
                 && int.TryParse(a[4], out int speed) && ValidSpeed(speed) && (a[5] == "0" || a[5] == "1")
@@ -393,6 +440,7 @@ namespace Duet
             if (op == "abort" && Busy) { Error = "친구 쪽에서 플레이를 중단했어요."; State = Phase.Error; return; }
             if (State == Phase.Loading)
             {
+                if (op == "visuals" && a.Length == 3) PeerMarks = true;
                 if (op == "press-counts" && a.Length == 3) PeerCountsPresses = true;
                 if (op == "sync") _synced = true;
                 if (op == "ready" && a.Length == 4) _theirs = a[3];
@@ -414,16 +462,25 @@ namespace Duet
                 RecomputeCheckpoint();
                 return;
             }
-            if (op == "miss" && a.Length == 4 && int.TryParse(a[3], out int lost) && lost > 0 && lost < 10000000)
+            if ((op == "miss" || (op == "overload" && PeerMarks)) && a.Length == 4 && int.TryParse(a[3], out int lost) && lost > 0 && lost < 10000000)
             {
                 if (NoFail) _remote.Miss(lost);
-                else Lose(lost, !Red);
+                else Lose(lost, !Red, op == "overload");
                 return;
             }
             // A received judgement changes statistics only. Never replay a key press or a sound.
-            if (op == "hit" && a.Length == 6 && int.TryParse(a[3], out int tile) && tile > 0 && tile < 10000000 && (FailedAt == 0 || tile < FailedAt) &&
+            if (op == "hit" && (a.Length == 6 || (PeerMarks && a.Length == 7)) && int.TryParse(a[3], out int tile) && tile > 0 && tile < 10000000 && (FailedAt == 0 || tile < FailedAt) &&
                 int.TryParse(a[4], out int ms) && Math.Abs((long)ms) <= 10000 && (a[5] == "1" || a[5] == "0"))
+            {
+                if (tile <= _remote.Tile) return;
                 _remote.Add(tile, ms, a[5] == "1");
+                if (Active && a.Length == 7 && int.TryParse(a[6], out var grade) && grade >= 1 && grade <= 7)
+                    PartnerMark?.Invoke(tile, grade, ms);
+            }
+            if (op == "x" && Active && PeerMarks && a.Length == 5 &&
+                int.TryParse(a[3], out int markTile) && markTile > 0 && markTile < 10000000 &&
+                int.TryParse(a[4], out int mark) && (mark == 9 || mark == 11 || mark == 13))
+                PartnerMark?.Invoke(markTile, mark, 0);
             if (op == "overlap" && (a.Length == 4 || a.Length == 5) &&
                 int.TryParse(a[3], out int overlapTile) && overlapTile > 0 && overlapTile < 10000000 &&
                 (FailedAt == 0 || overlapTile < FailedAt))
