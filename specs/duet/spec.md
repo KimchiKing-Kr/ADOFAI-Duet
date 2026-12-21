@@ -4,4 +4,6 @@ Two people on separate Steam PCs alternate responsibility according to the **lan
 
 Show both players' timing and deaths. Select official and Workshop levels in the host's game, support missing item downloads through Steam, practice and speed. The host selects the first landing and the length of a shared practice segment. Retries retain that range. Keep cooperative runs isolated from solo records. Prioritize a working pair over advanced assignment algorithms. Korean UI and public repository. Track exceptions and unverified cases in tasks.md.
 
-Allow the song tail and native win sequence on a full joint clear. Keep the turn indicator near the landing. Count confident presses on partner beats once per tile, without extra deaths, overload penalties or accuracy deductions. Recognize a clean division of turns separately from timing accuracy.
+Allow the song tail and native win sequence on a full joint clear. Keep the turn indicator near the landing. Count each confident extra press on partner beats and also show the distinct number of affected tiles, without extra deaths, overload penalties or accuracy deductions. Recognize a clean division of turns separately from timing accuracy.
+
+Show who goes first for ordinary starts. The Korean results label is “비겁하게 상대 차례에도 누른 횟수”. Preserve overlapping beat counts for 0.4.0 peers without fabricating their individual press totals.

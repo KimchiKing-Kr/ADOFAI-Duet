@@ -10,10 +10,11 @@ namespace Duet
     internal sealed class Score
     {
         private readonly List<(int tile, int offset, bool exact)> _events = new List<(int, int, bool)>();
-        private readonly HashSet<int> _overlapTiles = new HashSet<int>();
+        private readonly Dictionary<int, int> _overlapTiles = new Dictionary<int, int>();
         private readonly HashSet<int> _missTiles = new HashSet<int>();
         public int Count => _events.Count;
         public int Overlaps => _overlapTiles.Count;
+        public long ExtraPresses { get; private set; }
         public int Misses => _missTiles.Count;
         public int Exact, Deaths;
         public int Offset => Count == 0 ? 0 : _events[Count - 1].offset;
@@ -24,8 +25,16 @@ namespace Duet
             _events.Add((tile, offset, exact));
             if (exact) Exact++;
         }
-        // Later hits may have been predicted while the failure was in flight.
-        public bool Overlap(int tile) => tile > 0 && _overlapTiles.Add(tile);
+        // The total for each tile makes repeated or stale reports idempotent.
+        public bool Overlap(int tile, int total)
+        {
+            if (tile <= 0 || total < 1 || total > 256) return false;
+            _overlapTiles.TryGetValue(tile, out int previous);
+            if (total <= previous) return false;
+            _overlapTiles[tile] = total;
+            ExtraPresses += total - previous;
+            return true;
+        }
         public bool Miss(int tile) => tile > 0 && _missTiles.Add(tile);
         public void TruncateAfter(int pivot)
         {
@@ -34,7 +43,11 @@ namespace Duet
                 if (_events[Count - 1].exact) Exact--;
                 _events.RemoveAt(Count - 1);
             }
-            _overlapTiles.RemoveWhere(t => t > pivot);
+            foreach (int tile in _overlapTiles.Keys.Where(t => t > pivot).ToArray())
+            {
+                ExtraPresses -= _overlapTiles[tile];
+                _overlapTiles.Remove(tile);
+            }
             _missTiles.RemoveWhere(t => t > pivot);
         }
         public void Clear(bool newSong)
@@ -42,6 +55,7 @@ namespace Duet
             _events.Clear();
             Exact = 0;
             _overlapTiles.Clear();
+            ExtraPresses = 0;
             _missTiles.Clear();
             if (newSong) Deaths = 0;
         }
@@ -80,6 +94,7 @@ namespace Duet
         public bool Paired => State != Phase.Pairing && State != Phase.Closed;
         public bool LocalFinish => _finished;
         public bool Ready => _mine != null;
+        public bool PeerCountsPresses { get; private set; }
         private readonly Action<string> _send;
         private readonly Func<long> _clock;
         private readonly string _nonce = Guid.NewGuid().ToString("N");
@@ -203,6 +218,8 @@ namespace Duet
         {
             if (State != Phase.Loading || Ready) return;
             _mine = signature;
+            // 0.4.0 peers ignore this capability and only know distinct overlapped beats.
+            Send("press-counts");
             Send("ready|" + signature);
             if (Rtt >= 0) Send("sync");
         }
@@ -223,10 +240,10 @@ namespace Duet
             Lose(tile, Red);
             Send("miss|" + tile);
         }
-        public void Overlap(int tile)
+        public void Overlap(int tile, int total = 1)
         {
-            if (State != Phase.Playing || tile < 1) return;
-            if (_local.Overlap(tile)) Send("overlap|" + tile);
+            if (State != Phase.Playing || tile < 1 || tile >= 10000000 || !_local.Overlap(tile, total)) return;
+            Send("overlap|" + tile + (PeerCountsPresses ? "|" + total : ""));
         }
         public void CheckpointReached(int tile)
         {
@@ -376,6 +393,7 @@ namespace Duet
             if (op == "abort" && Busy) { Error = "친구 쪽에서 플레이를 중단했어요."; State = Phase.Error; return; }
             if (State == Phase.Loading)
             {
+                if (op == "press-counts" && a.Length == 3) PeerCountsPresses = true;
                 if (op == "sync") _synced = true;
                 if (op == "ready" && a.Length == 4) _theirs = a[3];
                 if (op == "go" && !Host && Ready && _mine == _theirs && Rtt >= 0 && a.Length == 4 && Number(a[3], out long hostTime))
@@ -406,8 +424,13 @@ namespace Duet
             if (op == "hit" && a.Length == 6 && int.TryParse(a[3], out int tile) && tile > 0 && tile < 10000000 && (FailedAt == 0 || tile < FailedAt) &&
                 int.TryParse(a[4], out int ms) && Math.Abs((long)ms) <= 10000 && (a[5] == "1" || a[5] == "0"))
                 _remote.Add(tile, ms, a[5] == "1");
-            if (op == "overlap" && a.Length == 4 && int.TryParse(a[3], out int overlapTile) && overlapTile > 0 && overlapTile < 10000000 && (FailedAt == 0 || overlapTile < FailedAt))
-                _remote.Overlap(overlapTile);
+            if (op == "overlap" && (a.Length == 4 || a.Length == 5) &&
+                int.TryParse(a[3], out int overlapTile) && overlapTile > 0 && overlapTile < 10000000 &&
+                (FailedAt == 0 || overlapTile < FailedAt))
+            {
+                if (a.Length == 4) _remote.Overlap(overlapTile, 1);
+                else if (int.TryParse(a[4], out int total)) _remote.Overlap(overlapTile, total);
+            }
             if (State == Phase.Lost) return;
             if (op == "end")
             {

@@ -453,6 +453,47 @@ static class Tests
         Check.Is(!n.Red.CleanDuet && !n.Blue.CleanDuet, "checkpoint retry awarded a clean full run");
     }
 
+    static void CountPressesOnce()
+    {
+        PartnerPresses p = default;
+        Check.Eq(1, p.Observe(2, 20, 1, false), "missing polled tap");
+        Check.Eq(0, p.Observe(2, 20, 1, true), "same press from Hit and poll counted twice");
+        Check.Eq(2, p.Observe(2, 20, 2, true), "two physical presses on one frame lost");
+        Check.Eq(0, p.Observe(2, 20, 2, false), "duplicate poll counted twice");
+        Check.Eq(3, p.Observe(2, 21, 0, true), "second frame hit ignored");
+        Check.Eq(0, p.Observe(2, 21, 1, false), "Hit before poll counted twice");
+        Check.Eq(2, p.Observe(4, 28, 2, false), "tap count leaked across tiles");
+        Check.Eq(0, p.Observe(2, 29, 1, true), "stale tile accepted");
+    }
+    static void ExtraPressTotals()
+    {
+        var n = new Network(180); Start(n, practice: false);
+        Check.Is(n.Red.PeerCountsPresses && n.Blue.PeerCountsPresses, "peer capability missing");
+        n.Duplicate = true;
+        n.Red.Overlap(2, 1); n.Red.Overlap(2, 3); n.Red.Overlap(2, 2);
+        n.Red.CheckpointReached(3); n.Blue.CheckpointReached(3);
+        n.Until(() => n.Red.Checkpoint == 3 && n.Blue.Checkpoint == 3);
+        n.Red.Overlap(4, 2); n.Blue.Overlap(5, 3);
+        n.Step(200);
+        Check.Eq(5L, n.Blue.Fire.ExtraPresses, "duplicate or stale packet changed tap total");
+        Check.Eq(2, n.Blue.Fire.Overlaps, "distinct overlapped beats counted incorrectly");
+        Check.Eq(3L, n.Red.Ice.ExtraPresses, "remote presses missing");
+        string header = n.HostPacket("song").Split('|')[0] + "|" + n.Red.Round + "|overlap|";
+        foreach (string data in new[]{"3|-1", "6|0", "7|2147483647", "4|1", "4|3|9", "2|not-a-number"})
+            n.Blue.Receive(header + data);
+        Check.Eq(5L, n.Blue.Fire.ExtraPresses, "invalid or reordered report changed total");
+        n.Blue.Miss(5); n.Step(200);
+        Check.Eq(0L, n.Red.Ice.ExtraPresses, "failure did not trim speculative taps");
+        n.Red.Offer("b:1-X", 125, false, resume: 3);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        Check.Eq(3L, n.Red.Fire.ExtraPresses, "restart did not trim taps");
+        Check.Eq(n.Red.Fire.ExtraPresses, n.Blue.Fire.ExtraPresses, "checkpoint totals disagree");
+        n.Red.Return(); n.Until(() => n.Blue.State == Phase.Lobby);
+        n.Red.Offer("b:1-X", 125, false);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        Check.Eq(0L, n.Red.Fire.ExtraPresses + n.Blue.Fire.ExtraPresses, "new attempt kept taps");
+    }
+
     static void SharedPressBoundaries()
     {
         Check.Is(Timing.SharedPress(.05, .5, .5, 1), "ordinary shared press inside 70 ms was rejected");
@@ -468,7 +509,7 @@ static class Tests
 
     public static void Main()
     {
-        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, SharedPressBoundaries };
+        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }

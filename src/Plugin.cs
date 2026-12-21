@@ -8,7 +8,7 @@ using ADOFAI;
 
 namespace Duet
 {
-    [BepInPlugin(Id, "Duet", "0.4.0")]
+    [BepInPlugin(Id, "Duet", "0.5.0")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private const string Id = "kr.kimchiking.adofai.duet";
@@ -147,7 +147,7 @@ namespace Duet
                     return;
                 }
                 if (_leaving) return;
-                if (_open && Live && !r.Paused && _pausedByMenu) _open = false;
+                if (_open && Live && !r.Paused) _open = false;
                 if (_last != r.State)
                 {
                     Logger.LogInfo("Round " + r.Round + " " + r.State);

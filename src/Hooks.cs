@@ -105,9 +105,8 @@ namespace Duet
         private static bool FilterInput(scrPlayer __instance, bool isAuto)
         {
             if (!Live || isAuto || __instance != ADOBase.controller.playerOne || __instance.currFloor == null) return true;
-            if (_self.Mine(__instance)) return true;
-            _self.NotePartnerTap(__instance);
-            return false;
+            if (_self.NotePartnerTap(__instance, RDInput.mainPressCount, true)) return false;
+            return _self.Mine(__instance);
         }
 
         [HarmonyPostfix, HarmonyPatch(typeof(scrMarginTracker), "AddHit")]

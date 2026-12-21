@@ -171,20 +171,44 @@ namespace Duet
                 Glow(u - 8, v - 10, 38, Color.white, .74f);
                 Disk(u - 9, v - 11, 4, new Color(1, 1, 1, .85f));
             }
-            var title = new Rect(x - 150, y - 69, 300, 121);
-            Label(new Rect(title.x, title.y + 5, 300, 121), "듀엣", new Color(.49f, .23f, .085f), 90, TextAnchor.MiddleCenter);
-            Label(title, "듀엣", Gold, 90, TextAnchor.MiddleCenter, false);
             var room = _room;
-            if (room != null && room.Paired && room.State != Phase.Won && room.State != Phase.Lost)
+            if (room != null && room.CleanDuet)
+            {
+                Label(new Rect(x-147, y-100, 294, 96), "완벽한", Paper, 63, TextAnchor.MiddleCenter);
+                Label(new Rect(x-147, y-25, 294, 116), "호흡!", Gold, 81, TextAnchor.MiddleCenter);
+            }
+            else
+            {
+                var title = new Rect(x - 150, y - 69, 300, 121);
+                Label(new Rect(title.x, title.y + 5, 300, 121), "듀엣", new Color(.49f, .23f, .085f), 90, TextAnchor.MiddleCenter);
+                Label(title, "듀엣", Gold, 90, TextAnchor.MiddleCenter, false);
+            }
+            if (room != null && (room.State == Phase.Won || room.State == Phase.Lost))
+            {
+                Label(new Rect(x-310, y+202, 620, 54), "비겁하게 상대 차례에도 누른 횟수", Paper, 30, TextAnchor.MiddleCenter);
+                DrawExtraPresses(x-134, y+266, room.Fire, room.Red, Red);
+                DrawExtraPresses(x+134, y+266, room.Ice, !room.Red, Blue);
+            }
+            else if (room != null && room.Paired)
             {
                 Label(new Rect(x-210, y+216, 420, 41), room.Red ? "내 공은 빨강" : "내 공은 파랑", room.Red ? Red : Blue, 25, TextAnchor.MiddleCenter);
                 Small(new Rect(x-260, y+258, 520, 38), "내 공이 타일에 닿을 때만 누르세요", Paper, 19, TextAnchor.MiddleCenter);
             }
         }
 
+        private void DrawExtraPresses(float x, float y, Score score, bool mine, Color color)
+        {
+            string count = mine || _room.PeerCountsPresses
+                ? score.ExtraPresses + "회" + (score.Overlaps > 0 ? " · " + score.Overlaps + "박자" : "")
+                : score.Overlaps + "박자";
+            Label(new Rect(x-133, y, 266, 39), (mine ? "나   " : "친구   ") + count, color, 21, TextAnchor.MiddleCenter);
+            if (!mine && !_room.PeerCountsPresses)
+                Small(new Rect(x-133, y+42, 266, 30), "이전 버전은 박자만 표시", Dim, 16, TextAnchor.MiddleCenter);
+        }
+
         private void OnGUI()
         {
-            if (!_open && _room == null) return;
+            if (!_open && (_room == null || Event.current.type != EventType.Repaint)) return;
             if (_type == null)
             {
                 _font = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "Noto Sans CJK KR", "Arial" }, 24);
@@ -235,12 +259,21 @@ namespace Duet
                     "듀엣 클리어!", Gold, 56, TextAnchor.MiddleCenter);
                 return;
             }
-            if (r.State == Phase.Loading || r.State == Phase.Countdown || r.State == Phase.Waiting)
+            var c = ADOBase.controller;
+            if (r.State == Phase.Countdown || (r.State == Phase.Playing && c != null && c.currentState == States.Countdown))
+            {
+                var p = c?.playerOne;
+                string turn = r.Red ? "내 공은 빨강" : "내 공은 파랑";
+                if (p?.currFloor != null && p.planetarySystem?.chosenPlanet != null && Ordinary(p.currFloor.nextfloor))
+                    turn += Mine(p) ? "    내가 먼저!" : "    친구가 먼저!";
+                Label(new Rect(width * .5f - 410, height * .76f, 820, 60), turn, r.Red ? Red : Blue, 32, TextAnchor.MiddleCenter);
+                return;
+            }
+            if (r.State == Phase.Loading || r.State == Phase.Waiting)
             {
                 string status = r.State == Phase.Waiting ? "친구의 마지막 박자를 기다리는 중" :
-                    r.State == Phase.Countdown ? (r.Red ? "빨강" : "파랑") + "    " + Math.Max(0, (r.StartAt - Now()) / 1000d).ToString("0.0") :
                     r.Ready ? "친구의 준비를 기다리는 중" : _songs.Status;
-                Label(new Rect(width * .5f - 450, height * .12f, 900, 46), status, r.State == Phase.Countdown ? (r.Red ? Red : Blue) : Paper, 25, TextAnchor.MiddleCenter);
+                Label(new Rect(width * .5f - 450, height * .76f, 900, 46), status, Paper, 23, TextAnchor.MiddleCenter);
                 return;
             }
             if (r.State == Phase.Lobby && r.Host && Selected() != null)
@@ -411,9 +444,12 @@ namespace Duet
                     r.FailedAt + "번에서 " + (r.FailedRed ? "불" : "얼음") + "이 놓쳤어요";
                 Small(new Rect(x, 109, w, 34), _songs.Title() + "    " + r.Speed + "%" + (r.NoFail ? "    실패 방지" : ""), Dim, 19);
                 Label(new Rect(x, 151, w, 64), headline, won ? Gold : Paper, 36);
-                string note = r.CleanDuet ? "완벽한 호흡!   두 사람 모두 자기 박자만 쳤어요." :
+                string note = r.CleanDuet ? "서로의 박자를 지키고 한 번도 놓치지 않았어요." :
+                    !won && r.Checkpoint > 0 ? "둘 다 밟은 체크포인트    " + r.Checkpoint + "번" :
+                    won && r.Resume > 0 ? r.Resume + "번 체크포인트부터 이어서 완주했어요." :
                     r.Practice ? "연습 구간    " + r.PracticeFirst + "–" + r.PracticeEnd + "번" :
-                    (r.Fire.Overlaps + r.Ice.Overlaps > 0 ? "함께 누른 박자는 정확도에 영향을 주지 않아요." : "내 공이 닿을 때만 누르면 완벽한 호흡에 도전할 수 있어요.");
+                    r.Fire.Overlaps + r.Ice.Overlaps > 0 ? "친구 차례에 누른 횟수는 정확도에 영향을 주지 않아요." :
+                    r.NoFail && r.Fire.Misses + r.Ice.Misses != 0 ? "놓친 박자도 끝까지 함께 넘겼어요." : "내 공이 닿을 때만 눌러 보세요.";
                 Small(new Rect(x, 219, w, 40), note, r.CleanDuet ? Gold : Dim, 18);
                 DrawResultScore(x, 295, r.Fire, "불", Red, r.Red);
                 DrawResultScore(x+291, 295, r.Ice, "얼음", Blue, !r.Red);
@@ -434,10 +470,9 @@ namespace Duet
         {
             Label(new Rect(x, y, 263, 36), orb + (mine ? "  ·  나" : "  ·  친구"), color, 23);
             string accuracy = s.Count == 0 ? "—" : (100d * s.Exact / s.Count).ToString("0.#") + "%";
-            Label(new Rect(x, y+46, 263, 47), "정확  " + accuracy, Paper, 27);
+            Label(new Rect(x, y+46, 263, 47), "정확도  " + accuracy, Paper, 27);
             Small(new Rect(x, y+97, 263, 35), s.Count + "타    실패 " + s.Deaths + "회", Dim, 19);
-            Small(new Rect(x, y+134, 263, 33), "같이 누른 박자  " + s.Overlaps, s.Overlaps > 0 ? Gold : Dim, 18);
-            if (_room.NoFail) Small(new Rect(x, y+168, 263, 32), "놓친 박자  " + s.Misses, Dim, 18);
+            if (_room.NoFail) Small(new Rect(x, y+134, 263, 35), "놓친 박자  " + s.Misses, Dim, 19);
         }
     }
 }

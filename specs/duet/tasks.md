@@ -5,3 +5,5 @@ See the repository tasks.md for outstanding player-visible requests. Research, p
 Stages 5 and 6 now include native shared practice ranges, expanded solo record protection, a Steam download without prior installation or subscription, and a full 1-X run with different calibration getters. Consult docs/workshop.md for the limits of Workshop distribution. Two different accounts, physical input, listening, and special-level coverage are still open.
 
 0.4.0 playtest follow-up: no-fail, checkpoint retry, joint native clear and overlap feedback are implemented. See docs/verification.md for validation and tasks.md for remaining human checks.
+
+0.5.0: separate press and beat counts, first-turn guidance, clean reward and 0.4.0 session fallback. Independent scope review accepted the first pass. Physical keyboard coverage remains in tasks.md.
