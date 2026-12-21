@@ -21,6 +21,8 @@ namespace Duet
         private void PollRooms()
         {
             if (_rooms.Available && (!_rooms.Active || _rooms.Busy || Now() >= _nextRoster)) _rooms.Poll();
+            if (_rooms.ShowRequested && (_room != null || _owned || _rooms.Active))
+                _rooms.ConsumeRequestedJoin();
             if (_rooms.ShowRequested && _rooms.Available && !_owned && !_rooms.Busy && !_rooms.Active &&
                 _room == null && ADOBase.controller != null && !ADOBase.controller.gameworld)
             {
@@ -131,7 +133,8 @@ namespace Duet
         private bool AwaitConsent(Session r)
         {
             if (!_rooms.Active || r.Host) return false;
-            if (!_rooms.Ready) { r.Abort(T("준비 취소", "Not ready", "已取消准备")); return true; }
+            // A Steam readiness update can lag one offer. Return to the room without loading.
+            if (!_rooms.Ready) { r.Return(); return true; }
             if (_rooms.RequiresApproval && _approvedSong != r.Song && Songs.NeedsDownload(r.Song))
             {
                 _waitingApproval = _open = true;

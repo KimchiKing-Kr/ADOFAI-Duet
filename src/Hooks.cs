@@ -138,7 +138,7 @@ namespace Duet
             var p = ADOBase.controller.playerOne;
             if (p.marginTracker != __instance || p.currFloor == null || !_self.Mine(p)) return;
             if (hit == HitMargin.Multipress || hit == HitMargin.FailOverload || hit == HitMargin.OverPress)
-                _self._room.Overpress(p.currFloor.seqID + 1, (int)hit);
+                _self._room.Overpress(p.currFloor.seqID + 1, WireGrade(hit));
             if (_self._room.NoFail && (hit == HitMargin.FailMiss || hit == HitMargin.FailOverload ||
                 hit == HitMargin.FailedFloor))
             {
@@ -154,7 +154,7 @@ namespace Duet
             double ms = (planet.cachedAngle - planet.targetExitAngle) * (orbit.isCW ? 1 : -1) / rate;
             if (double.IsNaN(ms) || Math.Abs(ms) > 10000) return;
             bool exact = hit == HitMargin.XPerfect || hit == HitMargin.PerfectMinus || hit == HitMargin.PerfectPlus;
-            _self._room.Judge(p.currFloor.seqID + 1, (int)Math.Round(ms), exact, (int)hit);
+            _self._room.Judge(p.currFloor.seqID + 1, (int)Math.Round(ms), exact, WireGrade(hit));
         }
 
         [HarmonyPrefix, HarmonyPatch(typeof(scrHitTextManager), "ShowHitText")]

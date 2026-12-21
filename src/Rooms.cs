@@ -40,6 +40,7 @@ namespace Duet
         private bool _createPublic, _disposed, _ready;
         private int _epoch, _createEpoch, _joinEpoch, _listEpoch;
         private ulong _kickedPeer, _originalOwner;
+        private readonly HashSet<ulong> _removed = new HashSet<ulong>();
         private float _kickDeadline;
         private bool _kickRoomPublic;
         private string _requestedCode;
@@ -54,7 +55,7 @@ namespace Duet
         public bool IsPublic => Active && _lobby.Value.GetData("duet_public") == "1";
         public bool RequiresApproval => Active && !IsHost && (IsPublic || !_lobby.Value.Owner.IsFriend);
         public string RoomCode => Active ? Duet.RoomCode.Format((ulong)_lobby.Value.Id) : "";
-        public ulong PeerId => Active ? _lobby.Value.Members.Where(m => (ulong)m.Id != (ulong)SteamClient.SteamId && (ulong)m.Id != _kickedPeer).Select(m => (ulong)m.Id).FirstOrDefault() : 0;
+        public ulong PeerId => Active ? _lobby.Value.Members.Where(m => (ulong)m.Id != (ulong)SteamClient.SteamId && !_removed.Contains((ulong)m.Id)).Select(m => (ulong)m.Id).FirstOrDefault() : 0;
         public string PeerName => PeerId == 0 ? "" : _lobby.Value.Members.Where(m => (ulong)m.Id == PeerId).Select(m => m.Name).FirstOrDefault() ?? "";
         public bool Ready => _ready;
         public bool PeerReady => Active && PeerId != 0 && _lobby.Value.GetMemberData(_lobby.Value.Members.First(m => (ulong)m.Id == PeerId), ReadyKey) == "1";
@@ -85,7 +86,10 @@ namespace Duet
                     _requestedCode = Duet.RoomCode.Format(id);
         }
 
-        private void OnJoinRequested(Lobby lobby, SteamId friend) => _requestedCode = Duet.RoomCode.Format((ulong)lobby.Id);
+        private void OnJoinRequested(Lobby lobby, SteamId friend)
+        {
+            if (!Active && !Busy) _requestedCode = Duet.RoomCode.Format((ulong)lobby.Id);
+        }
         private void OnChatMessage(Lobby lobby, Friend sender, string message)
         {
             if (!Active || lobby.Id != _lobby.Value.Id || string.IsNullOrWhiteSpace(message)) return;
@@ -130,9 +134,12 @@ namespace Duet
             _listTask = SteamMatchmaking.LobbyList.WithKeyValue(RoomKey, RoomValue).WithKeyValue(VersionKey, Version)
                 .WithSlotsAvailable(1).WithMaxResults(50).RequestAsync();
         }
-        public void Leave()
+        public void Leave() => Exit(false);
+        private void Exit(bool replacing)
         {
             _epoch++;
+            if (!replacing) _removed.Clear();
+            _requestedCode = null;
             if (!Active) return;
             Lobby lobby = _lobby.Value;
             if (IsHost) { lobby.SendChatString(HostExitMessage); lobby.SetJoinable(false); }
@@ -141,9 +148,14 @@ namespace Duet
         }
         public void Kick()
         {
-            if (!Active || !IsHost || PeerId == 0) return;
+            ulong id = PeerId;
+            if (IsHost && id != 0) RemovePeer(id);
+        }
+        private void RemovePeer(ulong id)
+        {
             Lobby lobby = _lobby.Value;
-            _kickedPeer = PeerId;
+            _removed.Add(id);
+            _kickedPeer = id;
             _kickRoomPublic = IsPublic;
             _kickDeadline = UnityEngine.Time.realtimeSinceStartup + 2f;
             lobby.SetJoinable(false);
@@ -164,6 +176,11 @@ namespace Duet
             if (_disposed) return;
             if (Active && (ulong)_lobby.Value.Owner.Id != _originalOwner)
             { Leave(); Status = "방장이 나가 방 연결을 종료했습니다."; }
+            if (Active && IsHost && _kickedPeer == 0 && _removed.Count > 0)
+            {
+                ulong rejoined = _lobby.Value.Members.Select(m => (ulong)m.Id).FirstOrDefault(_removed.Contains);
+                if (rejoined != 0) RemovePeer(rejoined);
+            }
             if (Active && IsHost && _kickedPeer != 0)
             {
                 bool stillThere = _lobby.Value.Members.Any(m => (ulong)m.Id == _kickedPeer);
@@ -175,8 +192,7 @@ namespace Duet
                 else if (UnityEngine.Time.realtimeSinceStartup >= _kickDeadline)
                 {
                     bool reopen = _kickRoomPublic;
-                    Leave(); Create(reopen);
-                    Status = "새 방으로 옮겼습니다.";
+                    Exit(true); Create(reopen);
                 }
             }
             if (_createTask != null && _createTask.IsCompleted)

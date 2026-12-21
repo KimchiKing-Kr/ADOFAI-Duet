@@ -507,6 +507,19 @@ static class Tests
         Check.Is(!Timing.SharedPress(.02, .5, .5, 0), "invalid pitch was accepted");
     }
 
+    static void WithdrawReadyDuringOffer()
+    {
+        var n = new Network(245);
+        Pair(n);
+        n.Red.Offer("b:1-1", 100, false);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        n.Red.Loaded("host-level");
+        n.Blue.Return();
+        n.Until(() => n.Red.State == Phase.Lobby);
+        Check.Is(n.Blue.State == Phase.Lobby && n.Blue.Error == null && n.Red.Error == null, "withdrawal should keep both peers in the room");
+        Start(n);
+        Check.Eq(2, n.Blue.Round, "next offer after withdrawal");
+    }
     static void LobbyPreviewAndSilentMarks()
     {
         var n = new Network(40);
@@ -576,7 +589,7 @@ static class Tests
     }
     public static void Main()
     {
-        var tests = new Action[] { RoomTests.Run, PartnerTurnOverloadIsAttributedAndNoFailCountsIt, LobbyPreviewAndSilentMarks, HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries };
+        var tests = new Action[] { RoomTests.Run, WithdrawReadyDuringOffer, PartnerTurnOverloadIsAttributedAndNoFailCountsIt, LobbyPreviewAndSilentMarks, HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }

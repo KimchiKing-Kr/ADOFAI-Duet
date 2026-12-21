@@ -16,16 +16,20 @@ namespace Duet
 
         private readonly List<PartnerMark> _partnerMarks = new List<PartnerMark>();
 
+        // Stable wire positions. The game's enum order may change across builds.
+        private static readonly HitMargin[] WireMargins =
+        {
+            HitMargin.TooEarly, HitMargin.VeryEarly, HitMargin.EarlyPerfect, HitMargin.PerfectMinus,
+            HitMargin.XPerfect, HitMargin.PerfectPlus, HitMargin.LatePerfect, HitMargin.VeryLate,
+            HitMargin.TooLate, HitMargin.Multipress, HitMargin.FailMiss, HitMargin.FailOverload,
+            HitMargin.Auto, HitMargin.OverPress
+        };
+        private static int WireGrade(HitMargin margin) => System.Array.IndexOf(WireMargins, margin);
+
         private void ReceivePartnerMark(int tile, int marginValue, int offsetMs)
         {
-            if (!Owned || tile < 1 || tile > 10000000 || marginValue < 0 || marginValue > 14) return;
-            var margin = (HitMargin)marginValue;
-            if (margin != HitMargin.TooEarly && margin != HitMargin.VeryEarly && margin != HitMargin.EarlyPerfect &&
-                margin != HitMargin.PerfectMinus && margin != HitMargin.XPerfect &&
-                margin != HitMargin.PerfectPlus && margin != HitMargin.LatePerfect &&
-                margin != HitMargin.VeryLate && margin != HitMargin.TooLate &&
-                margin != HitMargin.Multipress && margin != HitMargin.FailOverload &&
-                margin != HitMargin.OverPress) return;
+            if (!Owned || tile < 1 || tile > 10000000 || marginValue < 1 || marginValue >= WireMargins.Length) return;
+            var margin = WireMargins[marginValue];
             bool overload = margin == HitMargin.Multipress || margin == HitMargin.FailOverload || margin == HitMargin.OverPress;
             // Several keys on one beat still occupy a single spot on screen.
             for (int i = _partnerMarks.Count - 1; i >= 0; i--)

@@ -88,7 +88,7 @@ namespace Duet
             while (_damageCount < total && Live)
             {
                 _damageCount++;
-                _room.Overpress(tile, (int)HitMargin.OverPress);
+                _room.Overpress(tile, WireGrade(HitMargin.OverPress));
                 if (!player.OnDamage(false, false, false, HitMargin.OverPress)) continue;
                 _room.Overload(tile);
                 if (!_room.NoFail)
