@@ -12,7 +12,7 @@ namespace Duet
         private int _speed = 100, _page, _first = 1, _length = 20;
         private string _rangeSong;
         private Font _font, _script;
-        private GUIStyle _type;
+        private GUIStyle _type, _thumb;
         private long _refresh;
         private KeyValuePair<ulong, string>[] _friends = Array.Empty<KeyValuePair<ulong, string>>();
 
@@ -190,6 +190,7 @@ namespace Duet
                 _font = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "Noto Sans CJK KR", "Arial" }, 24);
                 // Use the game's already loaded Korean display face when available.
                 _script = Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name == "godoMaum" && f.dynamic);
+                _thumb = new GUIStyle { fixedWidth = 16, fixedHeight = 22 };
                 _type = new GUIStyle(GUI.skin.label) { font = _font, richText = false, clipping = TextClipping.Clip, wordWrap = false, padding = new RectOffset() };
             }
             var previous = GUI.matrix;
@@ -294,7 +295,17 @@ namespace Duet
             value = Mathf.Clamp(value, 1, max);
             Small(new Rect(x, y, 110, 42), label, Dim, 20);
             if (Choice(new Rect(x+110, y, 50, 42), "−", size: 24)) value = Math.Max(1, value - 1);
-            if (max > 1) value = Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(x+168, y+14, w-310, 22), value, 1, max));
+            if (max > 1)
+            {
+                var track = new Rect(x+168, y+10, w-310, 22);
+                value = Mathf.RoundToInt(GUI.HorizontalSlider(track, value, 1, max, GUIStyle.none, _thumb));
+                float dx = _thumb.fixedWidth * .5f;
+                float length = track.width - dx*2;
+                float progress = length * (value-1) / (max-1);
+                Fill(new Rect(track.x+dx, track.center.y-1, length, 2), Dim);
+                Fill(new Rect(track.x+dx, track.center.y-1, progress, 2), Gold);
+                Disk(track.x+dx+progress, track.center.y, 8, Gold);
+            }
             if (Choice(new Rect(x+w-134, y, 50, 42), "+", size: 24)) value = Math.Min(max, value + 1);
             Label(new Rect(x+w-84, y, 84, 42), value.ToString(), Paper, 20, TextAnchor.MiddleRight);
             return value;

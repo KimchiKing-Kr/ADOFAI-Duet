@@ -67,7 +67,7 @@ namespace Duet
         public bool NoFail { get; private set; }
         public int Resume { get; private set; }
         public int Checkpoint { get; private set; }
-        public bool CleanDuet => State == Phase.Won && Fire.Count > 0 && Ice.Count > 0 &&
+        public bool CleanDuet => State == Phase.Won && Resume == 0 && Fire.Count > 0 && Ice.Count > 0 &&
             Fire.Overlaps == 0 && Ice.Overlaps == 0 && Fire.Misses == 0 && Ice.Misses == 0;
         public string Error { get; private set; }
         public int Rtt { get; private set; } = -1;
@@ -151,7 +151,9 @@ namespace Duet
             Send("song|" + song + "|" + percent + "|" + (practice ? "1" : "0") + "|" + (Red ? "r" : "b") + "|" + first + "|" + length + "|" + (noFail ? "1" : "0") + "|" + resume);
         }
         private bool ValidResume(string song, int speed, bool practice, bool noFail, int resume) => resume >= 0 &&
-            (resume == 0 || (State == Phase.Lost && !practice && !Practice && Song == song && Speed == speed && NoFail == noFail && Checkpoint == resume));
+            (resume == 0 || (State == Phase.Lost && !practice && !Practice && Song == song && Speed == speed && NoFail == noFail &&
+                resume < FailedAt && (Host ? Checkpoint == resume :
+                    _localCheckpoints.Contains(resume) && _remoteCheckpoints.Contains(resume))));
         private static bool ValidSong(string song)
         {
             if (song == null || song.Length < 3 || song.Length > 24 || song[1] != ':') return false;

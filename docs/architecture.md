@@ -8,6 +8,6 @@ Hooks and SoloRecords own input, solo save and achievement boundaries during co-
 
 Performance tracks a pending end portal. Wait for both finishes, then dispatch the native end sequence once, suppress automatic travel and allow the audio tail. Only practice pauses immediately. A local turn hint uses the camera projection. The overlap classifier is evaluated on the player's calibrated local clock and never feeds timing back into play.
 
-The host's round offer includes NoFail and an optional retry pivot. Native no-fail misses are independent of normal deaths. Checkpoints are per-attempt and must be reached on both clients, strictly before the losing tile. Retry carries only scores through that pivot. Neither the speed trial's native checkpoint number alone nor a solo checkpoint save is authoritative.
+The host's round offer includes NoFail and an optional retry pivot. Native no-fail misses are independent of normal deaths. Checkpoints are per-attempt and must be reached on both clients, strictly before the losing tile. The guest may already know a later checkpoint, so accept the host's earlier pivot only if present in both local histories. Retry carries only scores through that pivot. Neither the speed trial's native checkpoint number alone nor a solo checkpoint save is authoritative.
 
 The setup tool owns only its own manifest tokens. Other plugins and modified files survive removal. Keep probes and all original game binaries outside this repository.

@@ -53,7 +53,11 @@ namespace Duet
             var floors = ADOBase.lm?.listFloors;
             if (!r.Practice)
             {
-                if (r.Resume == 0) return;
+                if (r.Resume == 0)
+                {
+                    GCS.checkpointNum = seqID = 0;
+                    return;
+                }
                 if (floors == null || r.Resume >= floors.Count - 1 || floors[r.Resume].freeroam || floors[r.Resume].midSpin)
                 {
                     r.Abort("체크포인트에서 다시 시작할 수 없어요.");

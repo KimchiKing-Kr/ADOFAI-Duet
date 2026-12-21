@@ -201,9 +201,9 @@ namespace Duet
                         r.Abort("이 곡에서 지정한 연습 구간을 만들지 못했어요.");
                         return;
                     }
-                    if (r.Resume > 0 && c.playerOne.currFloor.seqID != r.Resume)
+                    if (!r.Practice && c.playerOne.currFloor.seqID != r.Resume)
                     {
-                        r.Abort("체크포인트로 돌아가지 못했어요. 처음부터 시작해 주세요.");
+                        r.Abort(r.Resume == 0 ? "곡 처음에서 출발할 수 없어요." : "체크포인트로 돌아가지 못했어요. 처음부터 시작해 주세요.");
                         return;
                     }
                     c.noFail = r.NoFail;

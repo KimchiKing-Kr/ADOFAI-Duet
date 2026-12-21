@@ -432,6 +432,27 @@ static class Tests
         Check.Eq(1, f.Red.Ice.Overlaps, "last overlap lost in transit");
     }
 
+    static void EarlierSharedRetryAfterJitter()
+    {
+        var n = new Network(70); Start(n, practice: false);
+        n.Red.CheckpointReached(2); n.Blue.CheckpointReached(2);
+        n.Until(() => n.Red.Checkpoint == 2 && n.Blue.Checkpoint == 2);
+        n.Red.CheckpointReached(5); n.Step(80);
+        n.Blue.CheckpointReached(5);
+        n.Red.Miss(7);
+        Check.Eq(2, n.Red.Checkpoint, "host already saw delayed checkpoint");
+        Check.Eq(5, n.Blue.Checkpoint, "guest did not see the later checkpoint");
+        n.Red.Offer("b:1-X", 125, false, resume: 2);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        Check.Eq(2, n.Blue.Resume, "older verified checkpoint was rejected");
+        n.Red.Loaded("ok"); n.Blue.Loaded("ok");
+        n.Until(() => n.Red.State == Phase.Playing && n.Blue.State == Phase.Playing);
+        n.Red.Hit(3, 0, true); n.Blue.Hit(4, 0, true);
+        n.Red.Finish(); n.Blue.Finish();
+        n.Until(() => n.Red.State == Phase.Won && n.Blue.State == Phase.Won);
+        Check.Is(!n.Red.CleanDuet && !n.Blue.CleanDuet, "checkpoint retry awarded a clean full run");
+    }
+
     static void SharedPressBoundaries()
     {
         Check.Is(Timing.SharedPress(.05, .5, .5, 1), "ordinary shared press inside 70 ms was rejected");
@@ -447,7 +468,7 @@ static class Tests
 
     public static void Main()
     {
-        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, SharedPressBoundaries };
+        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, SharedPressBoundaries };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }
