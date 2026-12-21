@@ -78,6 +78,11 @@ namespace Duet
                     ScoreLine(218, 1, r.Ice, false, !r.Red);
                     Fill(new Rect(211,7,1,36),Dim);
                 }
+                else if (r.State == Phase.Lobby || r.State == Phase.Countdown)
+                {
+                    Text(14,9,106,r.Red ? "나 · 빨강" : "나 · 파랑",r.Red ? Red : Blue,16);
+                    Text(115,9,296,Status(r) + "    F8",Paper,15,true);
+                }
                 else Text(6,9,412,Status(r) + "    F8",Paper,16,true);
                 GUI.EndGroup();
             }
@@ -92,9 +97,9 @@ namespace Duet
         }
         private void SelectFriend()
         {
-            if (Button(24,65,205,"불    /    방장",Red,_host)) _host = true;
-            if (Button(239,65,205,"얼음    /    참가",Blue,!_host)) _host = false;
-            Text(24,111,420,"서로 다른 공을 고른 뒤 상대 이름을 눌러 주세요.",Paper,15);
+            if (Button(24,65,205,"방장",Paper,_host)) _host = true;
+            if (Button(239,65,205,"참가",Paper,!_host)) _host = false;
+            Text(24,111,420,"한 명은 방장, 한 명은 참가를 고르고 상대 이름을 누르세요.",Paper,15);
             if (!_link.Available) { Text(24,157,420,"Steam에서 게임을 실행해 주세요.",Dim); return; }
             if (Now() >= _refresh)
             {
@@ -116,8 +121,8 @@ namespace Duet
         {
             switch (r.State)
             {
-                case Phase.Pairing: return "친구가 반대쪽 공을 선택하면 연결돼요.";
-                case Phase.Lobby: return r.Red ? "곡의 시작 화면에서 F8을 누르세요." : "방장이 곡을 고르는 중";
+                case Phase.Pairing: return "친구가 반대 역할로 나를 선택하면 연결돼요.";
+                case Phase.Lobby: return r.Host ? "곡 시작 화면에서 F8로 열어 주세요." : "방장이 곡을 고르는 중";
                 case Phase.Loading: return r.Ready ? "친구의 곡 준비를 기다리는 중" : _songs.Status;
                 case Phase.Countdown: return "출발까지 " + Math.Max(0, (r.StartAt - Now()) / 1000d).ToString("0.0") + "초";
                 case Phase.Playing: return r.Paused ? "일시 정지" : "함께 연주하는 중";
@@ -129,27 +134,42 @@ namespace Duet
         }
         private void Room(Session r)
         {
-            Text(24,64,420,(r.Red ? "불  /  방장" : "얼음  /  참가") + "    +    " + _friend + (r.Rtt >= 0 ? "    " + r.Rtt + " ms" : ""),r.Red ? Red : Blue);
-            Text(24,105,422,Status(r),Paper,18);
-            if (r.State == Phase.Lobby && r.Red && !_leaving)
+            string role = r.Host ? "방장" : "참가";
+            string mine = r.Paired ? (r.Red ? "  ·  빨강" : "  ·  파랑") : "";
+            Text(24,62,420,role + mine + "    +    " + _friend + (r.Rtt >= 0 ? "    " + r.Rtt + " ms" : ""),r.Paired ? (r.Red ? Red : Blue) : Paper);
+            if (r.State == Phase.Lobby && r.Host && !_leaving)
             {
                 string key = ADOBase.controller != null && ADOBase.controller.gameworld && ADOBase.controller.currentState == States.Start ? _songs.Current() : null;
-                Text(24,155,420,key == null ? "창을 닫고 게임에서 곡을 골라 주세요." : _songs.Title(),Paper);
-                if (Button(24,204,44,"−",Dim)) _speed = Math.Max(25, _speed - 5);
-                Text(69,207,91,(_speed / 100f).ToString("0.00") + "×",Paper,17,true);
-                if (Button(161,204,44,"+",Dim)) _speed = Math.Min(300, _speed + 5);
-                if (Button(223,204,221,_practice ? "연습 모드  켬" : "연습 모드  끔",Blue,_practice)) _practice = !_practice;
-                if (key != null && Button(24,269,420,"둘이서 시작",Paper,true)) r.Offer(key,_speed,_practice);
+                Text(24,108,84,"내 공",Paper);
+                if (Button(108,105,163,"빨강  ·  불",Red,r.Red)) r.ChooseColor(true);
+                if (Button(281,105,163,"파랑  ·  얼음",Blue,!r.Red)) r.ChooseColor(false);
+                Text(24,153,420,r.Red ? "친구는 파란 공을 맡아요." : "친구는 빨간 공을 맡아요.",r.Red ? Blue : Red,15);
+                Text(24,195,420,key == null ? "창을 닫고 곡을 고른 뒤 시작 화면에서 F8을 누르세요." : _songs.Title(),Paper,15);
+                if (Button(24,236,44,"−",Dim)) _speed = Math.Max(25, _speed - 5);
+                Text(69,239,91,(_speed / 100f).ToString("0.00") + "×",Paper,17,true);
+                if (Button(161,236,44,"+",Dim)) _speed = Math.Min(300, _speed + 5);
+                if (Button(223,236,221,_practice ? "연습 모드  켬" : "연습 모드  끔",Blue,_practice)) _practice = !_practice;
+                if (key != null && Button(24,289,420,"둘이서 시작",Paper,true)) r.Offer(key,_speed,_practice);
             }
             else if (r.State != Phase.Pairing && r.State != Phase.Lobby)
             {
+                Text(24,105,422,Status(r),Paper,18);
                 ScoreLine(24,155,r.Fire,true,r.Red);
                 ScoreLine(240,155,r.Ice,false,!r.Red);
                 Text(24,210,420,"불  " + r.Fire.Count + "타      얼음  " + r.Ice.Count + "타      배속  " + r.Speed + "%",Dim,15);
-                if (!r.Busy && r.Red && Button(24,263,200,"다시 도전",Paper,true)) r.Offer(r.Song,r.Speed,r.Practice);
+                if (!r.Busy && r.Host && Button(24,263,200,"다시 도전",Paper,true)) r.Offer(r.Song,r.Speed,r.Practice);
                 if (Button(240,263,204,"곡 선택으로",Dim)) r.Return();
             }
-            else Text(24,168,420,"불은 빨간 공이, 얼음은 파란 공이 닿을 때 쳐요.",Dim,15);
+            else
+            {
+                Text(24,105,422,Status(r),Paper,17);
+                if (r.Paired)
+                {
+                    Text(24,168,420,r.Red ? "내 공은 빨강" : "내 공은 파랑",r.Red ? Red : Blue,26);
+                    Text(24,222,420,r.Red ? "빨간 공이 다음 타일에 닿을 때 쳐요." : "파란 공이 다음 타일에 닿을 때 쳐요.",Paper);
+                    Text(24,261,420,"방장이 공을 바꾸면 여기에도 바로 표시돼요.",Dim,15);
+                }
+            }
             if (Button(24,349,420,r.Paired ? "연결 종료" : "취소",Dim)) Disconnect();
         }
     }

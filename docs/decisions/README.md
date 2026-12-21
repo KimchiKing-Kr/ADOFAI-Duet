@@ -2,7 +2,7 @@
 
 | Area | Choice | Evidence or scope |
 |---|---|---|
-| Ownership | Next landing planet, host red, guest blue | In a live 1-1 test the stationary pivot began red and the first landing was blue. |
+| Ownership | Next landing planet. Host chooses red or blue in the lobby. | In a live 1-1 test the stationary pivot began red and the first landing was blue. Session authority belongs to the host even when playing blue. |
 | Latency | Native partner motion on local beat, late information for display and correction | Replaying an incoming hit would add latency and sound. Delayed failure must trim already counted later hits. |
 | Clear | Two independent finishes | Last-note failure can still be in transit. |
 | Verification | Separate deterministic tests, two actual local game processes and two-account tests | The first two cannot establish external Steam connectivity. |
