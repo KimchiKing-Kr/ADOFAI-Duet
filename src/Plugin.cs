@@ -8,7 +8,7 @@ using ADOFAI;
 
 namespace Duet
 {
-    [BepInPlugin(Id, "Duet", "0.2.0")]
+    [BepInPlugin(Id, "Duet", "0.3.0")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private const string Id = "kr.kimchiking.adofai.duet";
@@ -36,6 +36,7 @@ namespace Duet
             try
             {
                 _patches.PatchAll(typeof(Plugin).Assembly);
+                UnityEngine.Debug.Log("[Duet] This game is modded.");
                 Logger.LogInfo("Duet ready (F8)");
             }
             catch (Exception e)
@@ -164,6 +165,14 @@ namespace Duet
                     if (Now() < _canReady || c.currentState != States.Start || c.isCutscene || c.playerOne?.currFloor == null ||
                         ADOBase.lm?.listFloors == null || ADOBase.lm.listFloors.Count < 2) return;
                     if (_songs.Current() != r.Song) { r.Abort("선택한 곡을 열지 못했어요."); return; }
+                    if (r.Practice && (c.playerOne.currFloor.seqID != r.PracticeFirst - 1 ||
+                        r.PracticeEnd >= ADOBase.lm.listFloors.Count || !ADOBase.lm.listFloors[r.PracticeEnd].checkIsPortal))
+                    {
+                        r.Abort("이 곡에서 지정한 연습 구간을 만들지 못했어요.");
+                        return;
+                    }
+                    // The portal now exists. Music scheduling counts forward from the pivot.
+                    if (r.Practice) GCS.practiceLength = r.PracticeLength;
                     r.Loaded(Signature());
                     _goDeadline = Now() + 12000;
                     return;
@@ -212,7 +221,9 @@ namespace Duet
             if (_room.Practice)
             {
                 GCS.practiceSpeed = _room.Speed / 100f;
-                GCS.practiceLength = 20;
+                // In a fresh scene the game builds the portal relative to floor zero.
+                // WaitForStartCo applies the chosen pivot after the portal has been created.
+                GCS.practiceLength = _room.PracticeEnd;
             }
         }
 
