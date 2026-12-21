@@ -24,7 +24,7 @@ namespace Duet
         private bool _previousAuto, _previousOldAuto;
         private float _previousPracticeSpeed;
         private int _previousPracticeLength;
-        private long _canReady, _goDeadline;
+        private long _canReady, _goDeadline, _closeAt;
         private Phase _last;
         private Harmony _patches;
 
@@ -54,6 +54,7 @@ namespace Duet
 
         private void Connect(ulong id, string friend)
         {
+            _closeAt = 0;
             _link.Select(id);
             _friend = friend;
             _message = "";
@@ -64,26 +65,50 @@ namespace Duet
 
         private void Disconnect()
         {
+            // Allow Steam to flush the reliable departure message before closing the channel.
+            bool notify = _room != null && _room.Paired;
             _room?.Close();
-            _link.Disconnect();
+            if (notify) _closeAt = Now() + 750;
+            else _link.Disconnect();
             _room = null;
             _songs.Cancel();
             _open = true;
             if (_owned) LeaveLevel();
         }
 
+        private void RestoreSolo()
+        {
+            _owned = _leaving = false;
+            _go = false;
+            _playScene = 0;
+            RDC.auto = _previousAuto;
+            RDC.useOldAuto = _previousOldAuto;
+            GCS.practiceSpeed = _previousPracticeSpeed;
+            GCS.practiceLength = _previousPracticeLength;
+        }
+
         private void Update()
         {
             try
             {
+                if (_closeAt > 0 && Now() >= _closeAt)
+                {
+                    _closeAt = 0;
+                    _link.Disconnect();
+                }
                 if (Input.GetKeyDown(KeyCode.F8)) _open = !_open;
                 if (_leaving && SceneManager.GetActiveScene().handle != _oldScene && ADOBase.controller != null && !ADOBase.controller.gameworld)
                 {
-                    _owned = _leaving = false;
-                    RDC.auto = _previousAuto;
-                    RDC.useOldAuto = _previousOldAuto;
-                    GCS.practiceSpeed = _previousPracticeSpeed;
-                    GCS.practiceLength = _previousPracticeLength;
+                    RestoreSolo();
+                }
+                // The native pause menu can leave without going through our lobby.
+                if (_owned && !_leaving && _playScene != 0 && SceneManager.GetActiveScene().handle != _playScene &&
+                    ADOBase.controller != null && !ADOBase.controller.gameworld)
+                {
+                    RestoreSolo();
+                    Disconnect();
+                    _open = false;
+                    return;
                 }
                 if (_room == null) return;
                 var r = _room;

@@ -102,10 +102,16 @@ namespace Duet
             if (Live) _self.Fail();
         }
         [HarmonyPrefix, HarmonyPatch(typeof(scrController), "OnLandOnPortal")]
-        private static bool FinishTogether()
+        private static bool FinishTogether(scrController __instance)
         {
             if (!Owned) return true;
-            if (Live) _self._room.Finish();
+            if (Live)
+            {
+                _self._room.Finish();
+                // A practice portal can precede more playable tiles. Stop before the next miss.
+                __instance.paused = true;
+                __instance.audioPaused = true;
+            }
             return false;
         }
         [HarmonyPrefix, HarmonyPatch(typeof(scrController), "SaveProgress")]

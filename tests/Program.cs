@@ -118,10 +118,25 @@ static class Tests
         n.Blue.Receive(header + "hit|999999999|0|1");
         Check.Eq(1, n.Blue.Fire.Count, "duplicate or malformed hit was accepted");
         n.Red.Return(); n.Until(() => n.Blue.State == Phase.Lobby);
-        n.Red.Offer("b:1-X", 100, false); n.Blue.Loaded("x"); n.Red.Loaded("x");
+        n.Red.Offer("b:1-X", 100, false);
         n.Until(() => n.Blue.State == Phase.Loading);
+        n.Blue.Loaded("x"); n.Red.Loaded("x");
+        n.Step();
         n.Blue.Receive(header + "ready|stale");
-        Check.Is(n.Blue.State == Phase.Loading, "stale round changed state");
+        Check.Is(n.Blue.Ready && n.Blue.State == Phase.Loading, "stale round changed state");
+        n.Until(() => n.Blue.State == Phase.Playing && n.Red.State == Phase.Playing);
+    }
+    static void LastTilePause()
+    {
+        var n = new Network(100); Start(n);
+        n.Red.Finish(); n.Blue.Pause(true);
+        n.Until(() => n.Red.Paused);
+        for (int i = 0; i < 1900; i++) n.Step();
+        Check.Eq(Phase.Waiting, n.Red.State, "pause expired the partner's finish");
+        n.Blue.Pause(false);
+        n.Until(() => !n.Red.Paused);
+        n.Blue.Finish();
+        n.Until(() => n.Blue.State == Phase.Won && n.Red.State == Phase.Won);
     }
     static void TimeoutAndDisconnect()
     {
@@ -182,7 +197,7 @@ static class Tests
     }
     public static void Main()
     {
-        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore };
+        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }

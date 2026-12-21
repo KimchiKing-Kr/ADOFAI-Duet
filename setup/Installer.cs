@@ -13,6 +13,7 @@ namespace DuetSetup
     {
         private const string GameExe = "A Dance of Fire and Ice.exe";
         private const string AppManifest = "appmanifest_977950.acf";
+        private const string PluginPrefix = "plugin:Duet.dll:";
         private const string OwnershipFile = ".duet-setup-owned";
         private static readonly string[] LoaderFiles = { "winhttp.dll", "doorstop_config.ini", ".doorstop_version" };
         private static readonly string[] BepInExFiles = {
@@ -91,7 +92,7 @@ namespace DuetSetup
             bool hasUnknownBepInExFiles = (Directory.Exists(core) && Directory.GetFiles(core).Length != 0) || HasOtherPlugins(root);
             string plugin = Path.Combine(pluginDir, "Duet.dll");
             if (IsChanged(plugin, SourcePlugin))
-                throw new InvalidOperationException("기존 Duet.dll과 버전이 다릅니다. 기존 설치 도구로 먼저 제거해 주세요.");
+                throw new InvalidOperationException("기존 Duet.dll과 버전이 다릅니다. 제거 후 다시 설치해 주세요.");
             if (!ownsLoader && !hasBepInEx && (anyLoaderTarget || hasUnknownBepInExFiles))
                 throw new InvalidOperationException("기존 로더 파일이 발견되어 설치를 중단했습니다. 게임 파일을 바꾸지 않았습니다.");
 
@@ -107,7 +108,7 @@ namespace DuetSetup
                     CopyIfMissing(Path.Combine(SetupRoot, "loader", "BepInEx", relative), Path.Combine(bepinex, relative), "bep:" + name, owned, ownership);
                 }
             }
-            CopyIfMissing(SourcePlugin, Path.Combine(pluginDir, "Duet.dll"), "plugin:Duet.dll", owned, ownership);
+            CopyIfMissing(SourcePlugin, plugin, PluginPrefix + Hash(SourcePlugin), owned, ownership);
         }
 
         private static string Uninstall(string input)
@@ -120,10 +121,11 @@ namespace DuetSetup
             List<string> remaining = new List<string>();
             List<string> notices = new List<string>();
             string pluginPath = Path.Combine(pluginDir, "Duet.dll");
-            if (owned.Contains("plugin:Duet.dll") && File.Exists(pluginPath))
+            string pluginToken = owned.Find(token => token.StartsWith(PluginPrefix, StringComparison.Ordinal));
+            if (pluginToken != null && File.Exists(pluginPath))
             {
-                if (CanRemove(pluginPath, SourcePlugin)) File.Delete(pluginPath);
-                else { remaining.Add("plugin:Duet.dll"); notices.Add("내용이 바뀐 Duet.dll은 보존했습니다."); }
+                if (pluginToken == PluginPrefix + Hash(pluginPath)) File.Delete(pluginPath);
+                else { remaining.Add(pluginToken); notices.Add("내용이 바뀐 Duet.dll은 보존했습니다."); }
             }
 
             bool hasLoaderTokens = HasLoaderOwnership(owned);
@@ -214,7 +216,7 @@ namespace DuetSetup
 
         private static bool IsOwnedToken(string line)
         {
-            if (line == "plugin:Duet.dll") return true;
+            if (line.StartsWith(PluginPrefix, StringComparison.Ordinal) && Regex.IsMatch(line.Substring(PluginPrefix.Length), "^[A-F0-9]{64}$")) return true;
             foreach (string name in LoaderFiles) if (line == "root:" + name) return true;
             foreach (string name in BepInExFiles) if (line == "bep:" + name) return true;
             return false;
@@ -228,6 +230,8 @@ namespace DuetSetup
                 throw new InvalidOperationException("기존 파일과 충돌하여 설치를 중단했습니다. 파일을 덮어쓰지 않았습니다: " + Path.GetFileName(destination));
             }
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
+            if (token.StartsWith(PluginPrefix, StringComparison.Ordinal))
+                owned.RemoveAll(entry => entry.StartsWith(PluginPrefix, StringComparison.Ordinal));
             if (!owned.Contains(token)) owned.Add(token);
             SaveOwnership(ownershipPath, owned);
             try { File.Copy(source, destination, false); }

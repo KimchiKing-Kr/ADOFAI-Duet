@@ -104,7 +104,7 @@ namespace Duet
                 if (now - StartAt > 300) { Abort("출발 시각을 놓쳤어요. 다시 시작해 주세요."); return; }
                 State = Phase.Playing;
             }
-            if (State == Phase.Waiting && now > _deadline) Abort("친구의 완주를 확인하지 못했어요.");
+            if (State == Phase.Waiting && !Paused && now > _deadline) Abort("친구의 완주를 확인하지 못했어요.");
         }
 
         public void Offer(string song, int percent, bool practice)
@@ -279,7 +279,11 @@ namespace Duet
                 _otherFinished = true;
                 if (_finished) State = Phase.Won;
             }
-            if (op == "pause" || op == "resume") Paused = op == "pause";
+            if (op == "pause" || op == "resume")
+            {
+                if (op == "resume" && Paused && State == Phase.Waiting) _deadline = now + 15000;
+                Paused = op == "pause";
+            }
         }
     }
 }

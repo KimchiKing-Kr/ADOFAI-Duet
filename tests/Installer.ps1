@@ -27,7 +27,22 @@ if (!(Test-Path "$case\winhttp.dll") -or (Test-Path $plugin)) { throw 'Shared lo
 Remove-Item -LiteralPath "$case\BepInEx\plugins\Other.dll"
 Invoke-DuetFixture --uninstall
 if (Test-Path "$case\winhttp.dll") { throw 'Could not remove previously shared loader' }
+Invoke-DuetFixture --install
+$record = "$case\.duet-setup-owned"
+# Model a previously installed release with its original, recorded digest.
+Set-Content $plugin 'previous release'
+$previous = (Get-FileHash $plugin).Hash
+$lines = (Get-Content $record) -replace '^plugin:Duet\.dll:.*$', "plugin:Duet.dll:$previous"
+Set-Content -LiteralPath $record -Value $lines -Encoding ASCII
+Invoke-DuetFixture --uninstall
+if (Test-Path $plugin) { throw 'Cannot remove an unchanged earlier version' }
+Invoke-DuetFixture --install
+Set-Content $plugin 'edited after install'
+Invoke-DuetFixture --uninstall
+if ((Get-Content $plugin) -ne 'edited after install' -or !(Test-Path "$case\winhttp.dll")) { throw 'Changed plugin was not protected' }
+Copy-Item -LiteralPath "$stage\payload\Duet.dll" -Destination $plugin -Force
+Invoke-DuetFixture --uninstall
 Set-Content $plugin 'unrelated file'
 Invoke-DuetFixture --install 1
 if ((Get-Content $plugin) -ne 'unrelated file' -or (Test-Path "$case\winhttp.dll")) { throw 'Conflict changed the fixture' }
-'PASS installer round-trip, reinstall with logs, shared loader, conflict'
+'PASS installer round-trip, reinstall with logs, shared loader, old version, user modifications, conflict'
