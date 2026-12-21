@@ -507,9 +507,76 @@ static class Tests
         Check.Is(!Timing.SharedPress(.02, .5, .5, 0), "invalid pitch was accepted");
     }
 
+    static void LobbyPreviewAndSilentMarks()
+    {
+        var n = new Network(40);
+        Pair(n);
+        n.Red.ShowSelection("b:1-X", 12, true);
+        n.Until(() => n.Blue.Preview != null);
+        Check.Is(n.Blue.Preview == "b:1-X" && n.Blue.IdleSeconds == 12 && n.Blue.PeerIsPicking, "selection preview");
+        n.Red.ShowSelection("w:bad", 0, true);
+        n.Step(100);
+        Check.Eq("b:1-X",n.Blue.Preview,"invalid preview");
+        Start(n);
+        Check.Is(n.Blue.Preview == null && n.Blue.PeerMarks && n.Red.PeerMarks, "visual negotiation");
+        var visuals = new List<(int, int, int)>();
+        n.Blue.PartnerMark = (tile, grade, ms) => visuals.Add((tile, grade, ms));
+        n.Red.Judge(2, 50, false, 6);
+        n.Red.Overpress(3, 13);
+        n.Red.Overpress(3, 99);
+        n.Until(() => visuals.Count == 2);
+        Check.Eq((2,6,50), visuals[0], "preserve partner grade and local offset");
+        Check.Eq((3,13,0), visuals[1], "overload visual");
+        string stale=n.HostPacket("hit");
+        n.Blue.Receive(stale);
+        Check.Is(visuals.Count==2 && n.Blue.Fire.Count==1 && n.Blue.Fire.Overlaps==0, "no replay or overlap penalty");
+        n.Red.Finish();
+        n.Step(360);
+        Check.Is(!n.Red.LongWait && n.Red.State==Phase.Waiting,"short waits must be silent");
+        n.Step(970);
+        Check.Is(n.Red.LongWait, "long wait feedback");
+        n.Blue.Miss(3);
+        n.Until(()=>n.Red.State==Phase.Lost);
+        n.Red.Offer("b:1-X",125,true);
+        n.Until(()=>n.Blue.State==Phase.Loading);
+        Check.Is(n.Red.Retry && n.Blue.Retry, "retry did not skip UX countdown");
+        n.Blue.Receive(stale);
+        Check.Eq(2,visuals.Count,"stale mark");
+    }
+
+    static void PartnerTurnOverloadIsAttributedAndNoFailCountsIt()
+    {
+        var n = new Network(0); Start(n, practice: false);
+        n.Red.Hit(1, 0, true); n.Blue.Hit(1, 0, true);
+        n.Blue.Overlap(2, 3);
+        n.Blue.Overload(2);
+        n.Until(() => n.Red.State == Phase.Lost && n.Blue.State == Phase.Lost);
+        Check.Is(n.Red.Overloaded && n.Blue.Overloaded, "partner overload was not shared as overload");
+        Check.Eq(2, n.Red.FailedAt, "overload failure tile changed");
+        Check.Is(!n.Red.FailedRed && !n.Blue.FailedRed, "partner overload blamed the wrong player");
+        Check.Eq(1, n.Red.Ice.Deaths, "partner overload death was not attributed to partner");
+        Check.Eq(3L, n.Red.Ice.ExtraPresses, "partner-turn extra presses were lost at overload tile");
+        Check.Eq(1L, n.Red.Ice.Overlaps, "partner-turn overloaded beat was not counted");
+        Check.Eq(1, n.Blue.Ice.Deaths, "overload was not attributed to the guest who pressed");
+
+        var safe = new Network(0); Pair(safe);
+        safe.Red.Offer("b:1-X", 125, false, noFail: true);
+        safe.Until(() => safe.Blue.State == Phase.Loading);
+        safe.Red.Loaded("same"); safe.Blue.Loaded("same");
+        safe.Until(() => safe.Red.State == Phase.Playing && safe.Blue.State == Phase.Playing);
+        safe.Blue.Overlap(2, 4);
+        safe.Blue.Overload(2);
+        safe.Until(() => safe.Red.Ice.Misses == 1);
+        Check.Eq(Phase.Playing, safe.Red.State, "no-fail partner overload ended the run");
+        Check.Is(!safe.Red.Overloaded, "no-fail partner overload marked round as lost");
+        Check.Eq(4L, safe.Red.Ice.ExtraPresses, "no-fail overload discarded partner press count");
+        safe.Blue.Overload(2);
+        safe.Step(50);
+        Check.Eq(1, safe.Red.Ice.Misses, "repeated no-fail overload counted same beat twice");
+    }
     public static void Main()
     {
-        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries };
+        var tests = new Action[] { RoomTests.Run, PartnerTurnOverloadIsAttributedAndNoFailCountsIt, LobbyPreviewAndSilentMarks, HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }

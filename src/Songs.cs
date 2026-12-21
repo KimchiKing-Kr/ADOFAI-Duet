@@ -206,6 +206,12 @@ namespace Duet
             return key[0] == 'w' && ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out ulong value) && value > 0;
         }
 
+        public static bool NeedsDownload(string key)
+        {
+            if (!TryParseKey(key, out bool official, out string id) || official) return false;
+            return FindWorkshopDirectory(ulong.Parse(id, CultureInfo.InvariantCulture)) == null;
+        }
+
         private static string FindWorkshopDirectory(ulong id)
         {
             if (SteamWorkshop.items == null) return null;

@@ -1,5 +1,6 @@
 using System;
 using ADOFAI;
+using UnityEngine;
 using HarmonyLib;
 
 namespace Duet
@@ -84,14 +85,35 @@ namespace Duet
         }
 
         [HarmonyPrefix, HarmonyPatch(typeof(scrPlayerManager), "AnyValidInputWasTriggered")]
-        private static bool StartTogether(ref bool __result)
+        private static bool StartTogether(ref bool __result, out bool __state)
         {
+            __state = false;
             var c = ADOBase.controller;
             if (_self == null || c == null || !c.gameworld || c.isCutscene || c.currentState != States.Start) return true;
-            if (!Owned && !_self._open && _self._room?.State != Phase.Lobby) return true;
+            if (!Owned && !_self._open)
+            {
+                if (!_self._rooms.Active && _self._room == null) return true;
+                if (_self._room != null && _self._room.State != Phase.Lobby)
+                {
+                    __result = false;
+                    return false;
+                }
+                // Observe the original key binding, but consume it until both clocks agree.
+                __state = true;
+                return true;
+            }
             __result = Owned && _self._room?.State == Phase.Playing && !_self._go;
             if (__result) _self._go = true;
             return false;
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(scrPlayerManager), "AnyValidInputWasTriggered")]
+        private static void StartRequest(bool __state, ref bool __result)
+        {
+            if (!__state || !__result) return;
+            __result = false;
+            if (_self != null && !_self._open && !Input.GetKey(KeyCode.F8) && _self.Now() >= _self._inputAfter)
+                _self.BeginSelected();
         }
 
         [HarmonyPostfix, HarmonyPatch(typeof(scrPlayer), "get_auto")]
@@ -115,6 +137,8 @@ namespace Duet
             if (!Live) return;
             var p = ADOBase.controller.playerOne;
             if (p.marginTracker != __instance || p.currFloor == null || !_self.Mine(p)) return;
+            if (hit == HitMargin.Multipress || hit == HitMargin.FailOverload || hit == HitMargin.OverPress)
+                _self._room.Overpress(p.currFloor.seqID + 1, (int)hit);
             if (_self._room.NoFail && (hit == HitMargin.FailMiss || hit == HitMargin.FailOverload ||
                 hit == HitMargin.FailedFloor))
             {
@@ -130,7 +154,7 @@ namespace Duet
             double ms = (planet.cachedAngle - planet.targetExitAngle) * (orbit.isCW ? 1 : -1) / rate;
             if (double.IsNaN(ms) || Math.Abs(ms) > 10000) return;
             bool exact = hit == HitMargin.XPerfect || hit == HitMargin.PerfectMinus || hit == HitMargin.PerfectPlus;
-            _self._room.Hit(p.currFloor.seqID + 1, (int)Math.Round(ms), exact);
+            _self._room.Judge(p.currFloor.seqID + 1, (int)Math.Round(ms), exact, (int)hit);
         }
 
         [HarmonyPrefix, HarmonyPatch(typeof(scrHitTextManager), "ShowHitText")]

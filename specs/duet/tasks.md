@@ -7,3 +7,4 @@ Stages 5 and 6 now include native shared practice ranges, expanded solo record p
 0.4.0 playtest follow-up: no-fail, checkpoint retry, joint native clear and overlap feedback are implemented. See docs/verification.md for validation and tasks.md for remaining human checks.
 
 0.5.0: separate press and beat counts, first-turn guidance, clean reward and 0.4.0 session fallback. Independent scope review accepted the first pass. Physical keyboard coverage remains in tasks.md.
+0.6.0: Steam lobby flows, native start, local planets, localized screens, remote marks, automatic results and native partner-turn overload implemented. See tasks.md for outstanding live coverage.
