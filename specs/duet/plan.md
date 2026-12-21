@@ -8,3 +8,5 @@
 5. Integrate official and Workshop selection, speed and practice. Protect solo saves.
 6. Exercise paired sessions, stale events, failures and an isolated real game. Distinguish simulated peers from a real two-account test.
 7. Check the public source, review, package only redistributable files and document limits.
+
+Playtest revision: reproduce early end and checkpoint behavior, synchronize native no-fail and joint pivots, score extra presses separately, then inspect menu, HUD, clear and result frames at runtime. Re-run deterministic tests and delayed game pairs before publishing.

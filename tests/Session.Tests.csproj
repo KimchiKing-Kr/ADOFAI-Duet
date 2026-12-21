@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\src\Session.cs" Link="Session.cs" />
+    <Compile Include="..\src\Timing.cs" Link="Timing.cs" />
   </ItemGroup>
 </Project>

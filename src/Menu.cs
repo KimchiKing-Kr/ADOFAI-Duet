@@ -7,204 +7,426 @@ namespace Duet
 {
     public sealed partial class Plugin
     {
-        private bool _open, _host = true, _practice;
+        private bool _open, _host = true, _practice, _noFail;
         private string _friend;
         private int _speed = 100, _page, _first = 1, _length = 20;
         private string _rangeSong;
-        private Font _font;
+        private Font _font, _script;
         private GUIStyle _type;
         private long _refresh;
         private KeyValuePair<ulong, string>[] _friends = Array.Empty<KeyValuePair<ulong, string>>();
-        private static readonly Color Red = new Color(1f, .35f, .32f);
-        private static readonly Color Blue = new Color(.26f, .77f, 1f);
-        private static readonly Color Paper = new Color(.96f, .96f, .96f);
-        private static readonly Color Dim = new Color(.72f, .74f, .78f);
-        private static readonly Color Ink = new Color(.045f, .047f, .065f, .96f);
+
+        private static readonly Color Red = new Color(1f, .30f, .27f);
+        private static readonly Color Blue = new Color(.27f, .70f, 1f);
+        private static readonly Color Paper = new Color(1f, .96f, .87f);
+        private static readonly Color Gold = new Color(1f, .75f, .34f);
+        private static readonly Color Dim = new Color(.72f, .72f, .73f);
+        private static readonly Color Ink = new Color(.018f, .025f, .05f);
+        private static Texture2D _glow, _orb;
+
         private static void Fill(Rect r, Color tint)
         {
-            var old = GUI.color;
+            Color old = GUI.color;
             GUI.color = tint;
             GUI.DrawTexture(r, Texture2D.whiteTexture);
             GUI.color = old;
         }
-        private void Text(float x, float y, float w, string value, Color color, int size = 16, bool center = false)
+
+        private static void EnsureGlow()
         {
-            _type.fontSize = size;
-            _type.normal.textColor = color;
-            _type.alignment = center ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
-            GUI.Label(new Rect(x, y, w, size + 13), value, _type);
+            if (_glow != null) return;
+            const int side = 96;
+            _glow = new Texture2D(side, side, TextureFormat.RGBA32, false, true)
+            {
+                name = "Duet procedural glow",
+                hideFlags = HideFlags.HideAndDontSave,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var pixels = new Color[side * side];
+            for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+            {
+                float dx = (x + .5f - side * .5f) / (side * .5f);
+                float dy = (y + .5f - side * .5f) / (side * .5f);
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Pow(Mathf.Clamp01(1f - d), 2.8f);
+                pixels[y * side + x] = new Color(1, 1, 1, a);
+            }
+            _glow.SetPixels(pixels);
+            _glow.Apply(false, true);
+            _orb = new Texture2D(side, side, TextureFormat.RGBA32, false, true)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+            {
+                float dx = (2*x + 1f) / side - 1f, dy = (2*y + 1f) / side - 1f;
+                float d = Mathf.Sqrt(dx*dx + dy*dy);
+                float shade = .97f + .15f*dy - .12f*d;
+                pixels[y*side+x] = new Color(shade, shade, shade, Mathf.Clamp01((1f-d)*32));
+            }
+            _orb.SetPixels(pixels);
+            _orb.Apply(false, true);
         }
-        private bool Button(float x, float y, float w, string label, Color color, bool solid = false)
+
+        private void Label(Rect r, string value, Color color, int size = 20, TextAnchor align = TextAnchor.MiddleLeft, bool shadow = true)
         {
-            var r = new Rect(x, y, w, 35);
+            bool script = size >= 28 && _script != null;
+            _type.font = script ? _script : _font;
+            _type.fontSize = script ? Mathf.RoundToInt(size * (size >= 80 ? 1.5f : 1.74f)) : size;
+            _type.fontStyle = script ? FontStyle.Normal : FontStyle.Bold;
+            _type.alignment = align;
+            _type.normal.textColor = color;
+            if (shadow)
+            {
+                _type.normal.textColor = new Color(0, 0, 0, .88f);
+                GUI.Label(new Rect(r.x + 1.5f, r.y + 2f, r.width, r.height), value, _type);
+            }
+            _type.normal.textColor = color;
+            GUI.Label(r, value, _type);
+        }
+
+        private void Small(Rect r, string value, Color color, int size = 16, TextAnchor align = TextAnchor.MiddleLeft)
+        {
+            _type.font = _font;
+            _type.fontSize = size;
+            _type.fontStyle = FontStyle.Normal;
+            _type.alignment = align;
+            _type.normal.textColor = new Color(0, 0, 0, .78f);
+            GUI.Label(new Rect(r.x + 1f, r.y + 1.5f, r.width, r.height), value, _type);
+            _type.normal.textColor = color;
+            GUI.Label(r, value, _type);
+        }
+
+        private static void Disk(float x, float y, float radius, Color color)
+        {
+            EnsureGlow();
+            Color old = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(x - radius, y - radius, radius * 2, radius * 2), _orb);
+            GUI.color = old;
+        }
+
+        private bool Choice(Rect r, string title, bool selected = false, Color? accent = null, int size = 22)
+        {
             bool hover = r.Contains(Event.current.mousePosition);
-            Fill(r, solid || hover ? color : new Color(.12f,.13f,.16f));
-            Text(x, y + 3, w, label, solid || hover ? Ink : color, 16, true);
+            var mark = accent ?? Gold;
+            bool tiny = r.width < 70;
+            if (!tiny && (selected || hover))
+            {
+                Disk(r.x - 13, r.center.y, 5, mark);
+                if (hover) Glow(r.x - 13, r.center.y, 50, mark, .6f);
+            }
+            Label(r, title, hover || selected ? mark : Paper, size, tiny ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft);
             return GUI.Button(r, GUIContent.none, GUIStyle.none);
         }
+
+        private void Glow(float x, float y, float size, Color color, float alpha = 1f)
+        {
+            EnsureGlow();
+            Color old = GUI.color;
+            GUI.color = new Color(color.r, color.g, color.b, alpha);
+            GUI.DrawTexture(new Rect(x - size * .5f, y - size * .5f, size, size), _glow);
+            GUI.color = old;
+        }
+
+        private void Segment(float x1, float y1, float x2, float y2, Color color, float thickness = 1.5f)
+        {
+            float dx = x2 - x1, dy = y2 - y1;
+            float length = Mathf.Sqrt(dx * dx + dy * dy);
+            Matrix4x4 old = GUI.matrix;
+            GUI.matrix = old * Matrix4x4.TRS(new Vector3(x1, y1, 0), Quaternion.Euler(0, 0,
+                Mathf.Atan2(dy, dx) * Mathf.Rad2Deg), Vector3.one);
+            Fill(new Rect(0, -thickness * .5f, length, thickness), color);
+            GUI.matrix = old;
+        }
+
+        private void DrawOrbit(float x, float y)
+        {
+            const float radius = 169;
+            Glow(x, y, 870, new Color(.22f, .33f, .65f), .30f);
+            float t = Time.realtimeSinceStartup * .46f;
+            for (int i = 0; i < 68; i++)
+            {
+                float a = i * Mathf.PI / 34;
+                Disk(x + Mathf.Cos(a) * radius, y + Mathf.Sin(a) * radius, 2.3f, new Color(1, .96f, .86f, .37f));
+            }
+            for (int side = 0; side < 2; side++)
+            {
+                float angle = t + side * Mathf.PI;
+                var color = side == 0 ? Red : Blue;
+                for (int j = 42; j >= 1; j--)
+                {
+                    float a = angle - j * .018f;
+                    var tail = color;
+                    tail.a = (43 - j) * .0048f;
+                    Disk(x + Mathf.Cos(a) * radius, y + Mathf.Sin(a) * radius, 1 + (43-j)*.4f, tail);
+                }
+                float u = x + Mathf.Cos(angle) * radius, v = y + Mathf.Sin(angle) * radius;
+                Glow(u, v, 200, color, .63f);
+                Disk(u, v, 27, color);
+                Glow(u - 8, v - 10, 38, Color.white, .74f);
+                Disk(u - 9, v - 11, 4, new Color(1, 1, 1, .85f));
+            }
+            var title = new Rect(x - 150, y - 69, 300, 121);
+            Label(new Rect(title.x, title.y + 5, 300, 121), "듀엣", new Color(.49f, .23f, .085f), 90, TextAnchor.MiddleCenter);
+            Label(title, "듀엣", Gold, 90, TextAnchor.MiddleCenter, false);
+            var room = _room;
+            if (room != null && room.Paired && room.State != Phase.Won && room.State != Phase.Lost)
+            {
+                Label(new Rect(x-210, y+216, 420, 41), room.Red ? "내 공은 빨강" : "내 공은 파랑", room.Red ? Red : Blue, 25, TextAnchor.MiddleCenter);
+                Small(new Rect(x-260, y+258, 520, 38), "내 공이 타일에 닿을 때만 누르세요", Paper, 19, TextAnchor.MiddleCenter);
+            }
+        }
+
         private void OnGUI()
         {
             if (!_open && _room == null) return;
             if (_type == null)
             {
-                _font = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "Noto Sans CJK KR", "Arial" }, 18);
-                _type = new GUIStyle(GUI.skin.label) { font = _font, richText = false, clipping = TextClipping.Clip, wordWrap = false };
+                _font = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "Noto Sans CJK KR", "Arial" }, 24);
+                // Use the game's already loaded Korean display face when available.
+                _script = Resources.FindObjectsOfTypeAll<Font>().FirstOrDefault(f => f.name == "godoMaum" && f.dynamic);
+                _type = new GUIStyle(GUI.skin.label) { font = _font, richText = false, clipping = TextClipping.Clip, wordWrap = false, padding = new RectOffset() };
             }
-            GUI.depth = -500;
-            float scale = Mathf.Clamp(Mathf.Min(Screen.height / 640f, Screen.width / 760f), .5f, 2f);
             var previous = GUI.matrix;
+            int depth = GUI.depth;
+            GUI.depth = -500;
+            float scale = Mathf.Min(Screen.width / 1440f, Screen.height / 810f);
+            float width = Screen.width / scale, height = Screen.height / scale;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
-            float width = Screen.width / scale;
-            float height = Screen.height / scale;
-            if (_open)
+            try
             {
-                bool showRange = _room?.State == Phase.Lobby && _room.Host && !_leaving && _practice;
-                int panelHeight = showRange ? 534 : 408;
-                GUI.BeginGroup(new Rect((width - 468) / 2, (height - panelHeight) / 2, 468, panelHeight));
-                Fill(new Rect(0,0,468,panelHeight), Ink);
-                Fill(new Rect(0,0,234,3), Red);
-                Fill(new Rect(234,0,234,3), Blue);
-                Text(24,16,235,"듀엣  /  두 사람의 박자",Paper,21);
-                if (Button(360,16,84,"닫기  F8",Dim)) _open = false;
-                if (_room == null) SelectFriend();
-                else Room(_room, panelHeight);
-                GUI.EndGroup();
+                if (!_open)
+                {
+                    DrawHud(_room, width, height);
+                    DrawTurn(width, height);
+                    return;
+                }
+                Fill(new Rect(0, 0, width, height), new Color(.014f, .022f, .06f, .951f));
+                GUI.BeginGroup(new Rect((width - 1440) * .5f, (height - 810) * .5f, 1440, 810));
+                try
+                {
+                    DrawOrbit(397, 372);
+                    if (Choice(new Rect(1262, 32, 142, 48), "닫기  F8", size: 19)) ToggleMenu();
+                    if (_room != null && _room.Paired && Choice(new Rect(1100, 32, 142, 48), "연결 종료", size: 19))
+                    {
+                        Disconnect();
+                        return;
+                    }
+                    if (_room == null) SelectFriend(754, 560);
+                    else Room(_room, 754, 560);
+                }
+                finally { GUI.EndGroup(); }
             }
-            else if (_room != null)
+            finally { GUI.matrix = previous; GUI.depth = depth; }
+        }
+
+        private void DrawHud(Session r, float width, float height)
+        {
+            if (r == null || _leaving) return;
+            if (r.State == Phase.Won && _resultsAt > 0 && !r.Practice)
             {
-                var r = _room;
-                GUI.BeginGroup(new Rect((width - 424) / 2, height - 62, 424, 50));
-                Fill(new Rect(0,0,424,50), Ink);
-                if (r.Active)
-                {
-                    ScoreLine(12, 1, r.Fire, true, r.Red);
-                    ScoreLine(218, 1, r.Ice, false, !r.Red);
-                    Fill(new Rect(211,7,1,36),Dim);
-                }
-                else if (r.State == Phase.Lobby || r.State == Phase.Countdown)
-                {
-                    Text(14,9,106,r.Red ? "나 · 빨강" : "나 · 파랑",r.Red ? Red : Blue,16);
-                    Text(115,9,296,Status(r) + "    F8",Paper,15,true);
-                }
-                else Text(6,9,412,Status(r) + "    F8",Paper,16,true);
-                GUI.EndGroup();
+                Label(new Rect(width * .5f - 360, height * .69f, 720, 96),
+                    "듀엣 클리어!", Gold, 56, TextAnchor.MiddleCenter);
+                return;
             }
-            GUI.matrix = previous;
+            if (r.State == Phase.Loading || r.State == Phase.Countdown || r.State == Phase.Waiting)
+            {
+                string status = r.State == Phase.Waiting ? "친구의 마지막 박자를 기다리는 중" :
+                    r.State == Phase.Countdown ? (r.Red ? "빨강" : "파랑") + "    " + Math.Max(0, (r.StartAt - Now()) / 1000d).ToString("0.0") :
+                    r.Ready ? "친구의 준비를 기다리는 중" : _songs.Status;
+                Label(new Rect(width * .5f - 450, height * .12f, 900, 46), status, r.State == Phase.Countdown ? (r.Red ? Red : Blue) : Paper, 25, TextAnchor.MiddleCenter);
+                return;
+            }
+            if (r.State == Phase.Lobby && r.Host && Selected() != null)
+                Label(new Rect(width * .5f - 300, height * .84f, 600, 40), "F8   듀엣 시작", Gold, 23, TextAnchor.MiddleCenter);
+            if (r.State != Phase.Playing || r.Paused) return;
+            HudPlayer(34, height-65, r.Fire, "불", Red, r.Red, TextAnchor.MiddleLeft);
+            HudPlayer(width-334, height-65, r.Ice, "얼음", Blue, !r.Red, TextAnchor.MiddleRight);
         }
-        private void ScoreLine(int x, int y, Score s, bool fire, bool mine)
+
+        private void HudPlayer(float x, float y, Score s, string name, Color color, bool mine, TextAnchor align)
         {
-            string time = s.Count == 0 ? "—" : s.Offset.ToString("+0;-0;0") + " ms";
-            string ratio = s.Count == 0 ? "—" : (100.0 * s.Exact / s.Count).ToString("0.#") + "%";
-            Text(x,y,194,(fire ? "불" : "얼음") + (mine ? " · 나    " : "        ") + time,fire ? Red : Blue,15);
-            Text(x,y+20,196,"정확 " + ratio + "    실패 " + s.Deaths + "회", Dim,13);
+            string time = s.Count == 0 ? "" : "    " + s.Offset.ToString("+0;-0;0") + " ms";
+            Label(new Rect(x, y, 300, 28), name + (mine ? "  ·  나" : "") + time, color, 18, align);
+            Small(new Rect(x, y + 26, 300, 24), s.Count + "타    " + (_room.NoFail ? s.Misses + "번 놓침" : s.Deaths + "회 실패"), Paper, 15, align);
         }
-        private void SelectFriend()
+
+        private void SelectFriend(float x, float w)
         {
-            if (Button(24,65,205,"방장",Paper,_host)) _host = true;
-            if (Button(239,65,205,"참가",Paper,!_host)) _host = false;
-            Text(24,111,420,"한 명은 방장, 한 명은 참가를 고르고 상대 이름을 누르세요.",Paper,15);
-            if (!_link.Available) { Text(24,157,420,"Steam에서 게임을 실행해 주세요.",Dim); return; }
+            Label(new Rect(x, 133, w, 64), "친구와 연결", Gold, 39);
+            Small(new Rect(x, 199, w, 42), "한 명은 방장, 한 명은 참가를 고르세요.", Paper, 20);
+            if (Choice(new Rect(x, 256, 140, 54), "방장", _host, size: 26)) _host = true;
+            if (Choice(new Rect(x + 155, 256, 140, 54), "참가", !_host, size: 26)) _host = false;
+            if (!string.IsNullOrEmpty(_message)) Small(new Rect(x, 720, w, 44), _message, Gold, 17);
+            if (!_link.Available)
+            {
+                Small(new Rect(x, 384, w, 48), "Steam에서 게임을 실행해 주세요.", Paper, 20);
+                return;
+            }
             if (Now() >= _refresh)
             {
                 _refresh = Now() + 3000;
                 _friends = _link.Friends().OrderBy(f => f.Value).ToArray();
-                _page = Math.Min(_page, Math.Max(0, (_friends.Length - 1) / 4));
+                _page = Math.Min(_page, Math.Max(0, (_friends.Length - 1) / 5));
             }
-            if (_friends.Length == 0) Text(24,168,420,"온라인 친구를 기다리는 중",Dim);
-            for (int n=0; n<4 && _page*4+n < _friends.Length; n++)
+            Small(new Rect(x, 342, w, 32), "서로의 Steam 이름을 선택하세요", Dim, 19);
+            if (_friends.Length == 0) Small(new Rect(x, 397, w, 45), "온라인인 친구가 없어요.", Paper, 21);
+            for (int n = 0; n < 5 && _page * 5 + n < _friends.Length; n++)
             {
-                var f = _friends[_page*4+n];
-                if (Button(24,148+40*n,420,f.Value,Paper)) { Connect(f.Key,f.Value); return; }
+                var f = _friends[_page * 5 + n];
+                if (Choice(new Rect(x, 386 + n * 49, w, 46), f.Value))
+                {
+                    Connect(f.Key, f.Value);
+                    return;
+                }
             }
-            if (_page > 0 && Button(24,311,84,"이전",Dim)) _page--;
-            if ((_page+1)*4 < _friends.Length && Button(360,311,84,"다음",Dim)) _page++;
-            Text(24,355,420,string.IsNullOrEmpty(_message) ? "참가하면 방장이 고른 창작마당 곡을 자동으로 받아요." : _message,Dim,14);
+            if (_page > 0 && Choice(new Rect(x, 648, 120, 45), "이전", size: 19)) _page--;
+            if ((_page + 1) * 5 < _friends.Length && Choice(new Rect(x+160, 648, 120, 45), "다음", size: 19)) _page++;
         }
-        private string Status(Session r)
-        {
-            switch (r.State)
-            {
-                case Phase.Pairing: return "친구가 반대 역할로 나를 선택하면 연결돼요.";
-                case Phase.Lobby: return r.Host ? "곡 시작 화면에서 F8로 열어 주세요." : "방장이 곡을 고르는 중";
-                case Phase.Loading: return r.Ready ? "친구의 곡 준비를 기다리는 중" : _songs.Status;
-                case Phase.Countdown: return (r.Practice ? r.PracticeFirst + "–" + r.PracticeEnd + "번  " : "") + "출발까지 " + Math.Max(0, (r.StartAt - Now()) / 1000d).ToString("0.0") + "초";
-                case Phase.Playing: return r.Paused ? "일시 정지" : "함께 연주하는 중";
-                case Phase.Waiting: return "친구의 완주를 확인하는 중";
-                case Phase.Won: return "두 사람 모두 완주!";
-                case Phase.Lost: return r.FailedAt + "번째 타일    /    " + (r.FailedRed ? "불" : "얼음") + "이 놓쳤어요.";
-                default: return r.Error ?? "연결 종료";
-            }
-        }
-        private int RangeRow(int y, string label, int value, int max)
+
+        private int RangeRow(float x, float y, float w, string label, int value, int max)
         {
             value = Mathf.Clamp(value, 1, max);
-            Text(24,y+2,80,label,Dim,15);
-            if (Button(103,y,34,"−",Dim)) value = Math.Max(1, value - 1);
-            if (max > 1)
-                value = Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(148,y+10,158,18),value,1,max));
-            if (Button(317,y,34,"+",Dim)) value = Math.Min(max, value + 1);
-            Text(354,y+2,90,value.ToString(),Paper,16,true);
+            Small(new Rect(x, y, 110, 42), label, Dim, 20);
+            if (Choice(new Rect(x+110, y, 50, 42), "−", size: 24)) value = Math.Max(1, value - 1);
+            if (max > 1) value = Mathf.RoundToInt(GUI.HorizontalSlider(new Rect(x+168, y+14, w-310, 22), value, 1, max));
+            if (Choice(new Rect(x+w-134, y, 50, 42), "+", size: 24)) value = Math.Min(max, value + 1);
+            Label(new Rect(x+w-84, y, 84, 42), value.ToString(), Paper, 20, TextAnchor.MiddleRight);
             return value;
         }
-        private void Room(Session r, int panelHeight)
+
+        private string Selected()
         {
-            string role = r.Host ? "방장" : "참가";
-            string mine = r.Paired ? (r.Red ? "  ·  빨강" : "  ·  파랑") : "";
-            Text(24,62,420,role + mine + "    +    " + _friend + (r.Rtt >= 0 ? "    " + r.Rtt + " ms" : ""),r.Paired ? (r.Red ? Red : Blue) : Paper);
+            var c = ADOBase.controller;
+            return c != null && c.gameworld && c.currentState == States.Start ? _songs.Current() : null;
+        }
+
+        private void Room(Session r, float x, float w)
+        {
+            if (r.State == Phase.Won || r.State == Phase.Lost || r.State == Phase.Error)
+            {
+                DrawResults(r, x, w);
+                return;
+            }
             if (r.State == Phase.Lobby && r.Host && !_leaving)
             {
-                string key = ADOBase.controller != null && ADOBase.controller.gameworld && ADOBase.controller.currentState == States.Start ? _songs.Current() : null;
-                Text(24,108,84,"내 공",Paper);
-                if (Button(108,105,163,"빨강  ·  불",Red,r.Red)) r.ChooseColor(true);
-                if (Button(281,105,163,"파랑  ·  얼음",Blue,!r.Red)) r.ChooseColor(false);
-                Text(24,153,420,r.Red ? "친구는 파란 공을 맡아요." : "친구는 빨간 공을 맡아요.",r.Red ? Blue : Red,15);
-                Text(24,195,420,key == null ? "창을 닫고 곡을 고른 뒤 시작 화면에서 F8을 누르세요." : _songs.Title(),Paper,15);
-                if (Button(24,236,44,"−",Dim)) _speed = Math.Max(25, _speed - 5);
-                Text(69,239,91,(_speed / 100f).ToString("0.00") + "×",Paper,17,true);
-                if (Button(161,236,44,"+",Dim)) _speed = Math.Min(300, _speed + 5);
-                if (Button(223,236,221,_practice ? "연습 모드  켬" : "연습 모드  끔",Blue,_practice)) _practice = !_practice;
-                int last = Math.Max(0,(ADOBase.lm?.listFloors?.Count ?? 1)-1);
+                string key = Selected();
+                Small(new Rect(x, 110, w, 36), "함께 연주할 친구    " + _friend, Dim, 19);
+                Label(new Rect(x, 151, w, 60), key == null ? "곡 선택" : _songs.Title(), Gold, 34);
+                Small(new Rect(x, 212, w, 36), key == null ? "F8로 닫고 곡을 연 뒤, 출발 전에 F8을 누르세요." :
+                    "친구에게 없는 창작마당 곡은 Steam에서 받아요.", Paper, 18);
+
+                Small(new Rect(x, 278, 126, 48), "내 공", Dim, 20);
+                if (Choice(new Rect(x+151, 278, 177, 48), "빨강 · 불", r.Red, Red)) r.ChooseColor(true);
+                if (Choice(new Rect(x+348, 278, 193, 48), "파랑 · 얼음", !r.Red, Blue)) r.ChooseColor(false);
+                Small(new Rect(x, 337, 126, 48), "배속", Dim, 20);
+                if (Choice(new Rect(x+125, 337, 52, 48), "−", size: 26)) _speed = Math.Max(25, _speed - 5);
+                Label(new Rect(x+182, 337, 112, 48), (_speed / 100f).ToString("0.00") + "×", Paper, 23, TextAnchor.MiddleCenter);
+                if (Choice(new Rect(x+298, 337, 52, 48), "+", size: 26)) _speed = Math.Min(300, _speed + 5);
+                if (_speed != 100 && Choice(new Rect(x+390, 337, 160, 48), "원래 속도", size: 18)) _speed = 100;
+                if (Choice(new Rect(x, 405, 242, 50), "실패 방지    " + (_noFail ? "켬" : "끔"), _noFail)) _noFail = !_noFail;
+                if (Choice(new Rect(x+295, 405, 252, 50), "구간 연습    " + (_practice ? "켬" : "끔"), _practice)) _practice = !_practice;
+                int last = Math.Max(1, (ADOBase.lm?.listFloors?.Count ?? 2) - 1);
                 if (key != null && key != _rangeSong)
                 {
                     _rangeSong = key;
                     _first = 1;
-                    _length = 20;
+                    _length = Math.Min(20, last);
                 }
-                if (panelHeight > 408 && _practice)
+                if (_practice && key != null)
                 {
-                    if (key != null && last > 0)
-                    {
-                        _first = RangeRow(282,"시작 타일",_first,last);
-                        _length = RangeRow(326,"길이",_length,last-_first+1);
-                        Text(24,369,420,$"{_first}번부터 {_first+_length-1}번까지    /    전체 {last}타일",Paper,15,true);
-                    }
-                    else Text(24,325,420,"곡을 고르면 연습할 구간을 지정할 수 있어요.",Dim,15,true);
+                    _first = RangeRow(x, 476, w, "시작 타일", _first, last);
+                    _length = RangeRow(x, 525, w, "연습 길이", _length, last - _first + 1);
+                    Small(new Rect(x, 578, w, 32), _first + "번부터 " + (_first + _length - 1) + "번까지 연습", Gold, 18);
                 }
-                if (key != null && last > 0 && Button(24,panelHeight-119,420,"둘이서 시작",Paper,true))
-                    r.Offer(key,_speed,_practice,_first,_length);
+                else Small(new Rect(x, 475, w, 42), _noFail ? "놓친 박자를 세고 끝까지 이어가요." : "놓치면 함께 밟은 체크포인트부터 다시 칠 수 있어요.", Dim, 18);
+                if (key != null)
+                {
+                    if (Choice(new Rect(x, 640, w, 62), "둘이서 시작", true, size: 32))
+                        r.Offer(key, _speed, _practice, _first, _length, _noFail);
+                }
+                else if (Choice(new Rect(x, 629, w, 62), "곡 고르러 가기", true, size: 30)) ToggleMenu();
+                return;
             }
-            else if (r.State != Phase.Pairing && r.State != Phase.Lobby)
+
+            bool pairing = r.State == Phase.Pairing;
+            string heading = pairing ? "친구와 연결 중" : r.State == Phase.Lobby ? "방장이 곡을 고르는 중" :
+                r.State == Phase.Playing ? (r.Paused ? "일시 정지" : "연주 중") :
+                r.State == Phase.Waiting ? "친구의 완주를 기다리는 중" : "출발 준비";
+            Label(new Rect(x, 253, w, 64), heading, Gold, 34);
+            Small(new Rect(x, 325, w, 49), (r.Host ? "참가자    " : "방장    ") + _friend, Paper, 22);
+            if (pairing)
             {
-                Text(24,105,422,Status(r),Paper,18);
-                ScoreLine(24,155,r.Fire,true,r.Red);
-                ScoreLine(240,155,r.Ice,false,!r.Red);
-                Text(24,210,420,"불  " + r.Fire.Count + "타      얼음  " + r.Ice.Count + "타      배속  " + r.Speed + "%",Dim,15);
-                if (r.Practice) Text(24,232,420,$"연습 구간    {r.PracticeFirst}–{r.PracticeEnd}번",Dim,14);
-                if (!r.Busy && r.Host && Button(24,274,200,"다시 도전",Paper,true))
-                    r.Offer(r.Song,r.Speed,r.Practice,r.PracticeFirst,r.PracticeLength);
-                if (Button(240,274,204,"곡 선택으로",Dim)) r.Return();
+                Small(new Rect(x, 386, w, 55), "서로 다른 역할로 상대의 이름을 선택하세요.", Dim, 19);
+                if (Choice(new Rect(x, 496, 210, 53), "취소")) Disconnect();
+            }
+            else if (r.State == Phase.Lobby)
+                Small(new Rect(x, 387, w, 45), "준비가 끝나면 두 사람 모두 자동으로 출발해요.", Dim, 19);
+            else if (r.State == Phase.Playing)
+            {
+                if (Choice(new Rect(x, 422, w, 56), r.Paused ? "계속하기" : "일시 정지", true, size: 28))
+                {
+                    r.Pause(!r.Paused);
+                    _open = false;
+                }
+            }
+            else Small(new Rect(x, 387, w, 45), r.State == Phase.Loading ? _songs.Status : _songs.Title(), Dim, 19);
+        }
+
+        private static void Retry(Session r, bool checkpoint)
+        {
+            r.Offer(r.Song, r.Speed, r.Practice, r.PracticeFirst, r.PracticeLength, r.NoFail,
+                checkpoint && r.State == Phase.Lost ? r.Checkpoint : 0);
+        }
+
+        private void DrawResults(Session r, float x, float w)
+        {
+            if (r.State == Phase.Error)
+            {
+                Label(new Rect(x, 270, w, 59), "연주 중단", Gold, 36);
+                _type.wordWrap = true;
+                Small(new Rect(x, 340, w, 110), r.Error, Paper, 20);
+                _type.wordWrap = false;
             }
             else
             {
-                Text(24,105,422,Status(r),Paper,17);
-                if (r.Paired)
+                bool won = r.State == Phase.Won;
+                string headline = won ? (r.Practice ? "연습 구간 완주!" : "듀엣 클리어!") :
+                    r.FailedAt + "번에서 " + (r.FailedRed ? "불" : "얼음") + "이 놓쳤어요";
+                Small(new Rect(x, 109, w, 34), _songs.Title() + "    " + r.Speed + "%" + (r.NoFail ? "    실패 방지" : ""), Dim, 19);
+                Label(new Rect(x, 151, w, 64), headline, won ? Gold : Paper, 36);
+                string note = r.CleanDuet ? "완벽한 호흡!   두 사람 모두 자기 박자만 쳤어요." :
+                    r.Practice ? "연습 구간    " + r.PracticeFirst + "–" + r.PracticeEnd + "번" :
+                    (r.Fire.Overlaps + r.Ice.Overlaps > 0 ? "함께 누른 박자는 정확도에 영향을 주지 않아요." : "내 공이 닿을 때만 누르면 완벽한 호흡에 도전할 수 있어요.");
+                Small(new Rect(x, 219, w, 40), note, r.CleanDuet ? Gold : Dim, 18);
+                DrawResultScore(x, 295, r.Fire, "불", Red, r.Red);
+                DrawResultScore(x+291, 295, r.Ice, "얼음", Blue, !r.Red);
+                bool cp = !won && r.Checkpoint > 0;
+                if (r.Host)
                 {
-                    Text(24,168,420,r.Red ? "내 공은 빨강" : "내 공은 파랑",r.Red ? Red : Blue,26);
-                    Text(24,222,420,r.Red ? "빨간 공이 다음 타일에 닿을 때 쳐요." : "파란 공이 다음 타일에 닿을 때 쳐요.",Paper);
-                    Text(24,261,420,"방장이 공을 바꾸면 여기에도 바로 표시돼요.",Dim,15);
+                    var retry = cp ? "체크포인트 " + r.Checkpoint + "번부터" : r.Practice ? "구간 다시 연습" : "다시 도전";
+                    if (Choice(new Rect(x, 534, w, 59), retry + "    R", true, size: 28)) Retry(r, cp);
+                    if (cp && Choice(new Rect(x, 600, w, 48), "처음부터 다시")) Retry(r, false);
                 }
+                else Small(new Rect(x, 549, w, 50), "방장이 다시 시작할 수 있어요.", Paper, 20);
             }
-            if (Button(24,panelHeight-59,420,r.Paired ? "연결 종료" : "취소",Dim)) Disconnect();
+            float backY = r.Host && r.State == Phase.Lost && r.Checkpoint > 0 ? 660 : 602;
+            if (Choice(new Rect(x, backY, w, 54), "곡 선택으로")) r.Return();
+        }
+
+        private void DrawResultScore(float x, float y, Score s, string orb, Color color, bool mine)
+        {
+            Label(new Rect(x, y, 263, 36), orb + (mine ? "  ·  나" : "  ·  친구"), color, 23);
+            string accuracy = s.Count == 0 ? "—" : (100d * s.Exact / s.Count).ToString("0.#") + "%";
+            Label(new Rect(x, y+46, 263, 47), "정확  " + accuracy, Paper, 27);
+            Small(new Rect(x, y+97, 263, 35), s.Count + "타    실패 " + s.Deaths + "회", Dim, 19);
+            Small(new Rect(x, y+134, 263, 33), "같이 누른 박자  " + s.Overlaps, s.Overlaps > 0 ? Gold : Dim, 18);
+            if (_room.NoFail) Small(new Rect(x, y+168, 263, 32), "놓친 박자  " + s.Misses, Dim, 18);
         }
     }
 }
