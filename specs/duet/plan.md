@@ -1,7 +1,7 @@
 # Delivery order
 
 0. Compare community mods, publisher requirements and installed public game APIs.
-1. Measure which planet lands on a real tutorial. Avoid assigning by floor parity.
+1. Measure which planet lands on a real tutorial. Avoid assigning by floor parity. Let the host select either landing color before the song starts and verify reversed roles.
 2. Use Steam friend P2P, reliable ordering, session nonces and round IDs. Map the host's future start time onto the guest's monotonic clock. Compare actual chart schedules and settings.
 3. Gate the native player on each side. Keep local judgement. Wait for both finishes or a confirmed failure.
 4. Provide a small Korean in-game panel and timing strip.

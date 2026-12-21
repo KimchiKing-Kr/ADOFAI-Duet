@@ -39,8 +39,12 @@ namespace Duet
     // The clock is local, monotonic milliseconds. Only the guest converts a remote timestamp.
     internal sealed class Session
     {
-        public readonly bool Red;
-        public readonly Score Fire = new Score(), Ice = new Score();
+        public readonly bool Host;
+        public bool Red { get; private set; }
+        // Scores belong to people. The HUD and failure rules address them by the current color.
+        private readonly Score _local = new Score(), _remote = new Score();
+        public Score Fire => Red ? _local : _remote;
+        public Score Ice => Red ? _remote : _local;
         public Phase State { get; private set; } = Phase.Pairing;
         public int Round { get; private set; }
         public string Song { get; private set; }
@@ -64,18 +68,19 @@ namespace Duet
         private long _heard, _nextPing, _ping = -1, _offset, _bestTime, _deadline;
         private bool _finished, _otherFinished, _synced;
         private int _best = int.MaxValue;
-        private const string Hello = "DUET1";
+        private const string Hello = "DUET2";
 
-        public Session(bool red, Action<string> send, Func<long> clock)
+        public Session(bool host, Action<string> send, Func<long> clock)
         {
-            Red = red;
+            Host = host;
+            Red = host;
             _send = send;
             _clock = clock;
             _heard = clock();
         }
 
         private void Send(string payload) => _send(_key + "|" + Round + "|" + payload);
-        private void Greet() => _send(Hello + "|" + (Red ? "r" : "b") + "|" + _nonce + "|" + _peer);
+        private void Greet() => _send(Hello + "|" + (Host ? "host" : "guest") + "|" + _nonce + "|" + _peer);
 
         public void Tick()
         {
@@ -91,7 +96,7 @@ namespace Duet
             if (State == Phase.Loading)
             {
                 if (now > _deadline) { Abort("곡 준비 시간이 초과됐어요."); return; }
-                if (Red && _mine != null && _theirs != null && Rtt >= 0 && _synced)
+                if (Host && _mine != null && _theirs != null && Rtt >= 0 && _synced)
                 {
                     if (_mine != _theirs) { Abort("두 채보나 게임 설정이 달라요."); return; }
                     StartAt = now + Math.Max(1800, 4 * Rtt + 500);
@@ -107,11 +112,18 @@ namespace Duet
             if (State == Phase.Waiting && !Paused && now > _deadline) Abort("친구의 완주를 확인하지 못했어요.");
         }
 
+        public void ChooseColor(bool red)
+        {
+            if (!Host || State != Phase.Lobby || Red == red) return;
+            Red = red;
+            Send("color|" + (red ? "r" : "b"));
+        }
+
         public void Offer(string song, int percent, bool practice)
         {
-            if (!Red || !Paired || Busy || !ValidSong(song) || !ValidSpeed(percent)) return;
+            if (!Host || !Paired || Busy || !ValidSong(song) || !ValidSpeed(percent)) return;
             Begin(Round + 1, song, percent, practice);
-            Send("song|" + song + "|" + percent + "|" + (practice ? "1" : "0"));
+            Send("song|" + song + "|" + percent + "|" + (practice ? "1" : "0") + "|" + (Red ? "r" : "b"));
         }
         private static bool ValidSong(string song)
         {
@@ -150,8 +162,8 @@ namespace Duet
         }
         public void Hit(int tile, int offset, bool exact)
         {
-            if (State != Phase.Playing || tile < 1 || tile <= (Red ? Fire : Ice).Tile || Math.Abs((long)offset) > 10000) return;
-            (Red ? Fire : Ice).Add(tile, offset, exact);
+            if (State != Phase.Playing || tile < 1 || tile <= _local.Tile || Math.Abs((long)offset) > 10000) return;
+            _local.Add(tile, offset, exact);
             Send("hit|" + tile + "|" + offset + "|" + (exact ? "1" : "0"));
         }
         public void Miss(int tile)
@@ -215,15 +227,20 @@ namespace Duet
             if (State == Phase.Closed || string.IsNullOrEmpty(message) || message.Length > 170) return;
             var a = message.Split('|');
             long now = _clock();
+            if (State == Phase.Pairing && a.Length == 4 && a[0] == "DUET1" && Guid.TryParseExact(a[2], "N", out _))
+            {
+                Close("친구와 듀엣 버전이 달라요. 둘 다 최신 버전으로 설치해 주세요.");
+                return;
+            }
             if (a.Length == 4 && a[0] == Hello)
             {
-                if (a[1] != (Red ? "b" : "r") || !Guid.TryParseExact(a[2], "N", out _) || a[2] == _nonce) return;
+                if (a[1] != (Host ? "guest" : "host") || !Guid.TryParseExact(a[2], "N", out _) || a[2] == _nonce) return;
                 if (Paired && _peer != a[2]) return;
                 bool changed = _peer != a[2];
                 _peer = a[2];
                 if (!Paired && a[3] == _nonce)
                 {
-                    _key = Red ? _nonce + _peer : _peer + _nonce;
+                    _key = Host ? _nonce + _peer : _peer + _nonce;
                     State = Phase.Lobby;
                     _heard = now;
                     Greet();
@@ -249,9 +266,21 @@ namespace Duet
                 if (State == Phase.Loading && Ready) Send("sync");
                 return;
             }
-            if (op == "song" && !Red && !Busy && round == Round + 1 && a.Length == 6 && ValidSong(a[3])
-                && int.TryParse(a[4], out int speed) && ValidSpeed(speed) && (a[5] == "0" || a[5] == "1"))
-            { Begin(round, a[3], speed, a[5] == "1"); return; }
+            if (op == "color" && !Host && State == Phase.Lobby && round == Round && a.Length == 4 &&
+                (a[3] == "r" || a[3] == "b"))
+            {
+                Red = a[3] == "b";
+                return;
+            }
+            // The offer includes the final selection even if the lobby preview has not arrived yet.
+            if (op == "song" && !Host && !Busy && round == Round + 1 && a.Length == 7 && ValidSong(a[3])
+                && int.TryParse(a[4], out int speed) && ValidSpeed(speed) && (a[5] == "0" || a[5] == "1")
+                && (a[6] == "r" || a[6] == "b"))
+            {
+                Red = a[6] == "b";
+                Begin(round, a[3], speed, a[5] == "1");
+                return;
+            }
             if (round != Round || round == 0) return;
             if (op == "lobby") { State = Phase.Lobby; return; }
             if (op == "abort" && Busy) { Error = "친구 쪽에서 플레이를 중단했어요."; State = Phase.Error; return; }
@@ -259,7 +288,7 @@ namespace Duet
             {
                 if (op == "sync") _synced = true;
                 if (op == "ready" && a.Length == 4) _theirs = a[3];
-                if (op == "go" && !Red && Ready && _mine == _theirs && Rtt >= 0 && a.Length == 4 && Number(a[3], out long hostTime))
+                if (op == "go" && !Host && Ready && _mine == _theirs && Rtt >= 0 && a.Length == 4 && Number(a[3], out long hostTime))
                 {
                     StartAt = hostTime - _offset;
                     if (StartAt < now - 50 || StartAt > now + 10000) Abort("출발 시간을 맞추지 못했어요.");
@@ -272,7 +301,7 @@ namespace Duet
             // A received judgement changes statistics only. Never replay a key press or a sound.
             if (op == "hit" && a.Length == 6 && int.TryParse(a[3], out int tile) && tile > 0 && tile < 10000000 && (FailedAt == 0 || tile < FailedAt) &&
                 int.TryParse(a[4], out int ms) && Math.Abs((long)ms) <= 10000 && (a[5] == "1" || a[5] == "0"))
-                (Red ? Ice : Fire).Add(tile, ms, a[5] == "1");
+                _remote.Add(tile, ms, a[5] == "1");
             if (State == Phase.Lost) return;
             if (op == "end")
             {

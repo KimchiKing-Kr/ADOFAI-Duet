@@ -195,9 +195,83 @@ static class Tests
         Check.Eq(sent, n.BlueSent, "incoming hit caused an outgoing callback or packet");
         Check.Is(n.Blue.Fire.Tile == 99 && n.Blue.Fire.Offset == 50, "incoming hit did not only update remote score");
     }
+    static void HostColorAuthorityAndOffer()
+    {
+        var oldVersion = new Network(0);
+        oldVersion.Blue.Receive("DUET1|r|0123456789abcdef0123456789abcdef|old-peer");
+        Check.Eq(Phase.Closed, oldVersion.Blue.State, "legacy peer did not receive an incompatible-version rejection");
+        Check.Is(oldVersion.Blue.Error?.Contains("듀엣 버전", StringComparison.Ordinal) == true, "legacy handshake did not explain version mismatch");
+
+        var n = new Network(245); Pair(n);
+        Session host = n.Red, guest = n.Blue;
+        Check.Is(host.Host && !guest.Host, "host identity changed with color");
+        Check.Is(host.Red && !guest.Red, "default colors should be host red and guest blue");
+        n.Duplicate = true;
+        guest.ChooseColor(true);
+        Check.Is(!guest.Red, "guest changed color in lobby");
+        host.ChooseColor(false);
+        n.Until(() => !host.Red && guest.Red);
+        host.ChooseColor(true);
+        n.Until(() => host.Red && !guest.Red);
+        // Miss the preview entirely. The round offer must still carry the final assignment.
+        n.Drop = true;
+        host.ChooseColor(false);
+        n.Drop = false;
+        Check.Is(!guest.Red, "guest must not have seen the dropped preview");
+        guest.Offer("b:1-1", 100, false);
+        Check.Eq(Phase.Lobby, guest.State, "guest gained host authority");
+        host.Offer("b:1-X", 150, true);
+        n.Until(() => guest.State == Phase.Loading);
+        host.ChooseColor(true);
+        Check.Is(!host.Red && guest.Red, "color changed outside lobby");
+        guest.Loaded("chart"); host.Loaded("chart");
+        n.Until(() => host.State == Phase.Playing && guest.State == Phase.Playing, 15000);
+        Check.Is(!host.Red && guest.Red, "normal Offer did not carry authoritative host color");
+        host.Hit(1, 7, true); guest.Hit(2, -9, false);
+        n.Until(() => host.Ice.Count == 1 && host.Fire.Count == 1 && guest.Fire.Count == 1 && guest.Ice.Count == 1);
+        Check.Eq(7, guest.Ice.Offset, "host hit did not score as ice");
+        Check.Eq(-9, host.Fire.Offset, "guest hit did not score as fire");
+        host.Miss(3);
+        n.Until(() => host.State == Phase.Lost && guest.State == Phase.Lost);
+        Check.Is(!host.FailedRed && !guest.FailedRed, "failure color followed host role instead of current blue color");
+        Check.Eq(1, host.Ice.Deaths, "blue host death was attributed to red");
+        Check.Eq(1, guest.Ice.Deaths, "guest did not receive blue death attribution");
+    }
+    static void ColorSwapRoundsKeepHumanDeaths()
+    {
+        var n = new Network(80); Pair(n);
+        Session host = n.Red, guest = n.Blue;
+        host.ChooseColor(false); n.Until(() => guest.Red);
+        host.Offer("b:1-X", 100, false);
+        n.Until(() => guest.State == Phase.Loading);
+        guest.Loaded("same"); host.Loaded("same");
+        n.Until(() => host.State == Phase.Playing && guest.State == Phase.Playing, 15000);
+        host.Miss(5); n.Until(() => host.State == Phase.Lost && guest.State == Phase.Lost);
+        int deathsAfterFirst = host.Fire.Deaths + host.Ice.Deaths;
+        Check.Eq(1, deathsAfterFirst, "host's first death was not recorded");
+
+        host.Return(); n.Until(() => guest.State == Phase.Lobby);
+        host.ChooseColor(true); n.Until(() => guest.Red == false);
+        host.Offer("b:1-X", 100, false);
+        n.Until(() => guest.State == Phase.Loading);
+        Check.Is(host.Red && !guest.Red, "round color swap did not follow host choice");
+        guest.Loaded("same"); host.Loaded("same");
+        n.Until(() => host.State == Phase.Playing && guest.State == Phase.Playing, 15000);
+        Check.Eq(deathsAfterFirst, host.Fire.Deaths, "same-song swap did not keep deaths with the host");
+        Check.Eq(deathsAfterFirst, guest.Fire.Deaths, "guest sees the wrong death count for host");
+        Check.Eq(0, guest.Ice.Deaths, "guest inherited the host's deaths");
+        guest.Miss(6); n.Until(() => host.State == Phase.Lost && guest.State == Phase.Lost);
+        Check.Eq(2, host.Fire.Deaths + host.Ice.Deaths, "new human death was not cumulative after swap");
+
+        host.Return(); n.Until(() => guest.State == Phase.Lobby);
+        host.Offer("w:987654321", 100, false);
+        n.Until(() => guest.State == Phase.Loading);
+        Check.Eq(0, host.Fire.Deaths + host.Ice.Deaths, "new song did not clear cumulative deaths");
+        Check.Eq(0, guest.Fire.Deaths + guest.Ice.Deaths, "new song did not clear guest cumulative deaths");
+    }
     public static void Main()
     {
-        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore };
+        var tests = new Action[] { HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }
