@@ -55,7 +55,8 @@ namespace Duet
                 return;
             }
             int pivot = r.PracticeFirst - 1;
-            if (floors[pivot].freeroam || floors[pivot].midSpin || floors[r.PracticeEnd].midSpin)
+            if (floors[pivot].freeroam || floors[pivot].midSpin ||
+                floors[r.PracticeEnd].freeroam || floors[r.PracticeEnd].midSpin)
             {
                 r.Abort("일반 타일에서 연습을 시작하고 끝내 주세요.");
                 return;

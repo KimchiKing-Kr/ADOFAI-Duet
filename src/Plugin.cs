@@ -84,6 +84,9 @@ namespace Duet
             _playScene = 0;
             RDC.auto = _previousAuto;
             RDC.useOldAuto = _previousOldAuto;
+            // Also covers leaving through the game's own pause menu.
+            GCS.checkpointNum = 0;
+            GCS.practiceMode = false;
             GCS.practiceSpeed = _previousPracticeSpeed;
             GCS.practiceLength = _previousPracticeLength;
         }
