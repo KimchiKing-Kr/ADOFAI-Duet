@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Managed>$(GameDir)\A Dance of Fire and Ice_Data\Managed</Managed>
+    <BepInExDir Condition="'$(BepInExDir)'==''">$(GameDir)\BepInEx</BepInExDir>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Managed)\mscorlib.dll;$(Managed)\netstandard.dll;$(Managed)\System*.dll" ExternallyResolved="true" Private="false" />
+    <Reference Include="$(Managed)\Assembly-CSharp*.dll;$(Managed)\Facepunch.Steamworks.Win64.dll;$(Managed)\UnityEngine*.dll;$(Managed)\Newtonsoft.Json.dll;$(Managed)\Unity.TextMeshPro.dll;$(Managed)\RDTools.dll;$(Managed)\Rewired_Core.dll;$(BepInExDir)\core\BepInEx.dll;$(BepInExDir)\core\0Harmony.dll" ExternallyResolved="true" Private="false" />
+  </ItemGroup>
+</Project>
