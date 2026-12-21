@@ -10,3 +10,5 @@
 7. Check the public source, review, package only redistributable files and document limits.
 
 Playtest revision: reproduce early end and checkpoint behavior, synchronize native no-fail and joint pivots, score extra presses separately, then inspect menu, HUD, clear and result frames at runtime. Re-run deterministic tests and delayed game pairs before publishing.
+
+Quality pass: test physical input pathways before and after an auto landing, reconcile per-frame reports, retain older peer compatibility, inspect standard and 4:3 captures, and stop the requested improvement loop with approval or after at most three rounds.

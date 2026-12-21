@@ -10,7 +10,7 @@ namespace Duet
         private string _clearArgs;
         private bool _showingClear;
         private scrFloor _partnerBeat;
-        private int _lastOverlap;
+        private PartnerPresses _presses;
         private int _shownCheckpoint;
         private long _checkpointUntil;
 
@@ -19,7 +19,8 @@ namespace Duet
             _clearPlanet = null;
             _clearArgs = null;
             _partnerBeat = null;
-            _shownCheckpoint = _lastOverlap = 0;
+            _shownCheckpoint = 0;
+            _presses = default;
             _checkpointUntil = _resultsAt = 0;
         }
 
@@ -52,35 +53,47 @@ namespace Duet
             // Auto motion can bypass scrPlayer.Hit for a physical press.
             // Keep the last partner tile for presses just after that automatic landing.
             if (!Mine(player)) _partnerBeat = player.currFloor.nextfloor;
-            if (RDInput.mainPress) NotePartnerTap(player);
+            int pressed = RDInput.mainPressCount;
+            if (pressed > 0) NotePartnerTap(player, pressed, false);
         }
 
-        private void NotePartnerTap(scrPlayer player)
+        // True only when this press belongs unambiguously to the partner's beat.
+        private bool NotePartnerTap(scrPlayer player, int polled, bool fromHit)
         {
             var c = ADOBase.controller;
-            if (!Live || _open || c.paused || c.currentState != States.PlayerControl ||
-                player.planetarySystem?.chosenPlanet == null) return;
+            if (!Live || _open || c.paused || _room.Paused || c.currentState != States.PlayerControl ||
+                player.planetarySystem?.chosenPlanet == null) return false;
             var current = player.currFloor;
-            var target = Mine(player) ? _partnerBeat : current.nextfloor;
-            if (!Ordinary(target) || target.seqID <= _lastOverlap ||
-                (target != current && target != current.nextfloor)) return;
+            bool afterLanding = Mine(player);
+            var target = afterLanding ? _partnerBeat : current.nextfloor;
+            if (!Ordinary(target) || (afterLanding && target != current)) return false;
             var floors = ADOBase.lm.listFloors;
             int tile = target.seqID;
-            if (tile < 1 || tile >= floors.Count || !Ordinary(floors[tile - 1])) return;
+            if (tile < 1 || tile >= floors.Count || !Ordinary(floors[tile - 1])) return false;
             var conductor = ADOBase.conductor;
-            double rate = conductor.song.pitch;
+            float pitch = conductor.song.pitch;
             double before = target.entryTime - floors[tile - 1].entryTime;
             double after = target.nextfloor == null ? before : target.nextfloor.entryTime - target.entryTime;
             double diff = conductor.songposition_minusi - target.entryTime;
-            if (!Timing.SharedPress(diff, before, after, rate)) return;
-            _lastOverlap = tile;
-            _room.Overlap(tile);
+            if (!Timing.SharedPress(diff, before, after, pitch)) return false;
+            if (afterLanding)
+            {
+                // The pivot has just changed. Keep playable early hits on the next note.
+                if (!Ordinary(target.nextfloor) || target.checkIsPortal ||
+                    scrMisc.GetHitMarginInSec(GCS.difficulty, diff - after,
+                        (float)(conductor.bpm * player.planetarySystem.speed), pitch, 1) != HitMargin.TooEarly)
+                    return false;
+            }
+            int total = _presses.Observe(tile, Time.frameCount, polled, fromHit);
+            if (total != 0) _room.Overlap(tile, total);
+            return true;
         }
 
         private void DrawTurn(float width, float height)
         {
             var c = ADOBase.controller;
-            if (!Live || c == null || c.paused || c.currentState != States.PlayerControl || Event.current.type != EventType.Repaint) return;
+            if (!Live || c == null || c.paused || _room.Paused ||
+                (c.currentState != States.PlayerControl && c.currentState != States.Countdown)) return;
             if (Now() < _checkpointUntil)
                 Label(new Rect(width * .5f - 190, height * .80f, 380, 34), "체크포인트  " + _shownCheckpoint, Gold, 20, TextAnchor.MiddleCenter);
             var player = c.playerOne;
@@ -104,14 +117,15 @@ namespace Duet
             var color = _room.Red ? Red : Blue;
             if (!now)
             {
-                Disk(x, y - 4, 6, Ink);
-                Disk(x, y - 4, 4, color);
+                Disk(x, y - 5, 10, Ink);
+                Disk(x, y - 5, 8, color);
+                Disk(x, y - 5, 4, Ink);
                 return;
             }
             // A small open chevron leaves speed, direction and checkpoint icons visible.
             Segment(x - 11, y - 6, x, y + 1, Ink, 7);
             Segment(x, y + 1, x + 11, y - 6, Ink, 7);
-            Segment(x - 9, y - 7, x, y, color, 3.5f);
+            Segment(x - 11, y - 7, x, y, color, 3.5f);
             Segment(x, y, x + 11, y - 7, color, 3.5f);
         }
     }
