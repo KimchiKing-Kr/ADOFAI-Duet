@@ -8,7 +8,7 @@ After a loss the host holds a retry until the guest answers a ping sent after th
 
 If a Workshop item has several charts and the host opened one other than the default, `file|<mark>` precedes the offer. The mark is a hash of the file name and is only matched against files already in the item's folder.
 
-The timing verdict compares mean absolute error in units of 0.00001 s from the hit reports both peers hold. Peers that announce `precise` append microseconds to `hit`. With an older peer both sides keep whole milliseconds. Running sums avoid walking the hit list, so no result message is needed. Wins belong to people and last for the connection.
+The timing verdict compares mean absolute error from the hit reports both peers hold. A gap under 1 ms is a draw, because frame-quantised input, keyboards and chance move an average by about that much. The screen shows 0.1 ms. Peers that announce `precise` append microseconds to `hit`. With an older peer both sides keep whole milliseconds. Running sums avoid walking the hit list, so no result message is needed. Wins belong to people and last for the connection.
 
 When the partner's session closes, the host drops only the pair and keeps the Steam lobby. It does not redial the same member until the roster changes. The guest leaves the lobby.
 

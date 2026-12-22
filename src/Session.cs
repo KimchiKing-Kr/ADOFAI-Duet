@@ -109,7 +109,10 @@ namespace Duet
             Fire.Overlaps == 0 && Ice.Overlaps == 0 && Fire.Misses == 0 && Ice.Misses == 0;
         /// <summary>1 when the local player kept better time, -1 for the partner, 0 for an exact tie.</summary>
         public int Verdict => State != Phase.Won || !_local.Rated || !_remote.Rated ? 0 :
-            Math.Sign(_remote.AverageError - _local.AverageError);
+            Math.Abs(_remote.AverageError - _local.AverageError) < CloseCall ? 0 : Math.Sign(_remote.AverageError - _local.AverageError);
+        // 1 ms, in units of 0.00001 s. Frames, keyboards and chance move an average by about this much,
+        // so a smaller gap says nothing about who played better.
+        private const int CloseCall = 100;
         public int LocalWins => _local.Wins;
         public int RemoteWins => _remote.Wins;
         public string Error { get; private set; }
@@ -140,7 +143,7 @@ namespace Duet
         private long _startFine;
         // Replies carry microseconds once both sides are 0.7.0.
         private bool _peerFine;
-        /// <summary>The partner reports offsets in microseconds, so results are comparable to 0.00001 s.</summary>
+        /// <summary>The partner reports offsets in microseconds, so averages are not rounded per beat.</summary>
         public bool PeerPrecise { get; private set; }
         internal static int Milliseconds(int microseconds) => (int)Math.Round(microseconds / 1000m, MidpointRounding.AwayFromZero);
         private readonly string _nonce = Guid.NewGuid().ToString("N");

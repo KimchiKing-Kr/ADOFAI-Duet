@@ -764,20 +764,26 @@ static class Tests
         Check.Is(n.Red.Verdict == 0 && n.Red.LocalWins == 1 && n.Red.RemoteWins == 1, "exact tie");
 
         Play(n);
-        n.Red.JudgeFine(1, 7010, true, 4); n.Blue.JudgeFine(2, -7000, true, 4);
+        n.Red.JudgeFine(1, 7990, true, 4); n.Blue.JudgeFine(2, -7000, true, 4);
         n.Red.Finish(); n.Blue.Finish();
         n.Until(() => n.Red.State == Phase.Won && n.Blue.State == Phase.Won);
-        Check.Is(n.Red.Verdict == -1 && n.Blue.Verdict == 1, "0.00001 s must decide, the same way on both screens");
-        Check.Is(n.Blue.Fire.AverageError == 701 && n.Blue.Fire.Offset == 7, "microseconds lost on the wire");
+        Check.Is(n.Red.Verdict == 0 && n.Blue.Verdict == 0 && n.Red.LocalWins == 1 && n.Red.RemoteWins == 1, "a gap under 1 ms is a draw");
+
+        Play(n);
+        n.Red.JudgeFine(1, 8010, true, 4); n.Blue.JudgeFine(2, -7010, true, 4);
+        n.Red.Finish(); n.Blue.Finish();
+        n.Until(() => n.Red.State == Phase.Won && n.Blue.State == Phase.Won);
+        Check.Is(n.Red.Verdict == -1 && n.Blue.Verdict == 1, "exactly 1 ms must decide, the same way on both screens");
+        Check.Is(n.Blue.Fire.AverageError == 801 && n.Blue.Fire.Offset == 8, "microseconds lost on the wire");
         string hit = n.HostPacket("hit");
-        Check.Is(hit.EndsWith("|1|7|1|4|7010"), "0.6.1 fields must keep their places: " + hit);
+        Check.Is(hit.EndsWith("|1|8|1|4|8010"), "0.6.1 fields must keep their places: " + hit);
 
         // 0.6.1 ignores the capability and sends whole milliseconds. Both sides must then use those.
         var old = new Network(20) { Ignore = "|precise" }; Pair(old); Play(old);
-        old.Red.JudgeFine(1, 7400, true, 4); old.Blue.JudgeFine(2, 6600, true, 4);
+        old.Red.JudgeFine(1, 7400, true, 4); old.Blue.JudgeFine(2, 6450, true, 4);
         old.Red.Finish(); old.Blue.Finish();
         old.Until(() => old.Red.State == Phase.Won && old.Blue.State == Phase.Won);
-        Check.Is(old.Red.Verdict == 0 && old.Blue.Verdict == 0, "mixed precision split the verdict");
+        Check.Is(old.Red.Verdict == -1 && old.Blue.Verdict == 1, "mixed precision split the verdict");
     }
     static void MissingEveryBeatStillLoses()
     {
