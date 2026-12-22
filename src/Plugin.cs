@@ -8,7 +8,7 @@ using ADOFAI;
 
 namespace Duet
 {
-    [BepInPlugin(Id, "Duet", "0.6.1")]
+    [BepInPlugin(Id, "Duet", "0.7.0")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private const string Id = "kr.kimchiking.adofai.duet";
@@ -89,6 +89,15 @@ namespace Duet
             if (_owned) LeaveLevel();
         }
 
+        // Losing the partner must not close the host's room. Steam may list them a little longer than
+        // the connection lives, so keep _boundPeer until the roster changes and do not redial.
+        private void DropPeer(string reason)
+        {
+            if (_rooms.Active && _rooms.IsHost) EndPair();
+            else Disconnect();
+            _message = reason;
+        }
+
         private void RestoreSolo()
         {
             _owned = _leaving = false;
@@ -150,16 +159,14 @@ namespace Duet
                 if (r.PartnerMark == null) r.PartnerMark = ReceivePartnerMark;
                 if (_link.SendFailed)
                 {
-                    _message = "Steam에서 메시지를 보낼 수 없어 연결을 종료했어요.";
-                    Disconnect();
+                    DropPeer("Steam에서 메시지를 보낼 수 없어 연결을 종료했어요.");
                     return;
                 }
                 if (_link.Available) _link.Poll(r.Receive);
                 r.Tick();
                 if (r.State == Phase.Closed)
                 {
-                    _message = r.Error ?? "연결을 종료했어요.";
-                    Disconnect();
+                    DropPeer(r.Error ?? "연결을 종료했어요.");
                     return;
                 }
                 if (_leaving) return;
@@ -216,7 +223,7 @@ namespace Duet
                         RDC.auto = RDC.useOldAuto = false;
                         GCS.useNoFail = r.NoFail;
                     }
-                    else _songs.Request(r.Song);
+                    else _songs.Request(r.Song, r.File);
                     _adoptScene = 0;
                 }
                 if (!_owned) return;
@@ -261,7 +268,8 @@ namespace Duet
                     if (Live && c.currentState == States.PlayerControl && !c.paused) WatchTurn(c.playerOne);
                     if (!_go && Now() > _goDeadline) { r.Abort("게임이 출발 신호를 받지 못했어요."); return; }
                     if (c.currentState == States.Fail || c.currentState == States.Fail2) Fail();
-                    if (c.paused != r.Paused && (c.paused || c.currentState == States.PlayerControl))
+                    // The shared stop time already runs, so the countdown has to stop as well.
+                    if (c.paused != r.Paused && (c.paused || c.currentState == States.PlayerControl || c.currentState == States.Countdown))
                     {
                         _enforcedPause = true;
                         try { c.TogglePauseGame(); } finally { _enforcedPause = false; }

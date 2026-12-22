@@ -72,7 +72,7 @@ namespace Duet
         private static void Retry(Session r, bool checkpoint)
         {
             r.Offer(r.Song, r.Speed, r.Practice, r.PracticeFirst, r.PracticeLength, r.NoFail,
-                checkpoint && r.State == Phase.Lost ? r.Checkpoint : 0);
+                checkpoint && r.State == Phase.Lost ? r.Checkpoint : 0, r.File);
         }
 
         private string Headline(Session r)
@@ -93,6 +93,20 @@ namespace Duet
                 T(who+" "+percent+"에서 실패!",mine?"I missed at "+percent+"!":"Partner missed at "+percent+"!",who+"在 "+percent+" 失误了！");
         }
 
+        private static string Seconds(int ms) => (ms/1000d).ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)+T("초","s","秒");
+
+        // Who kept better time, judged to 0.001 s on each player's own machine.
+        private string Verdict(Session r, Score mine, Score partner)
+        {
+            if (mine.Count==0 || partner.Count==0) return "";
+            string friend=string.IsNullOrEmpty(_friend)?Other:_friend;
+            int gap=Math.Abs(mine.AverageError-partner.AverageError);
+            string text=r.Verdict==0 ? T("0.001초까지 똑같아요. 둘 다 잘했어요!","Equal to 0.001s. You both nailed it!","精确到 0.001 秒完全相同，两人都很棒！") :
+                r.Verdict>0 ? T("내가 "+Seconds(gap)+" 더 정확했어요. 내가 잘했어요!","I was "+Seconds(gap)+" tighter. I win!","我更准 "+Seconds(gap)+"，我赢了！") :
+                T(friend+" 쪽이 "+Seconds(gap)+" 더 정확했어요. 상대가 잘했어요!",friend+" was "+Seconds(gap)+" tighter and wins!",friend+" 更准 "+Seconds(gap)+"，搭档赢了！");
+            return r.LocalWins+r.RemoteWins==0 ? text : text+"     "+r.LocalWins+" : "+r.RemoteWins;
+        }
+
         private void DrawResults(Session r)
         {
             bool won=r.State==Phase.Won, cp=!won && r.Checkpoint>0;
@@ -102,6 +116,7 @@ namespace Duet
             Centered(94,title,Dim,21);
             Centered(191,Headline(r),won?Gold:Paper,55);
             Score left=r.Red?r.Fire:r.Ice, right=r.Red?r.Ice:r.Fire;
+            if (won) Centered(249,Verdict(r,left,right),Paper,26);
             if (_details)
             {
                 DetailSide(465,true,r.Red,left);
@@ -133,6 +148,7 @@ namespace Duet
             DrawNativePlanet(new Rect(x-157,288,106,106),red);
             Label(new Rect(x-22,270,259,50),mine?Me:Other,Readable(PlanetTint(red)),23);
             Label(new Rect(x-22,318,262,75),Accuracy(score),Paper,42);
+            if(score.Count>0) Label(new Rect(x-22,384,300,38),T("평균 오차  ","Avg error  ","平均误差  ")+Seconds(score.AverageError),Dim,21);
         }
 
         private string Extras(Score score,bool detailed)
@@ -148,6 +164,8 @@ namespace Duet
             Centered(360,Accuracy(s)+"     "+s.Count+T("타"," hits"," 次击打"),Paper,27,x,420);
             Centered(426,T("실패  ","Fails  ","失败  ")+s.Deaths+(_room.NoFail?"    "+T("놓침  ","Misses  ","漏拍  ")+s.Misses:""),Paper,23,x,440);
             Centered(489,s.Count==0?"":T("마지막 판정   ","Last hit   ","最后一拍   ")+s.Offset.ToString("+0;-0;0")+" ms",Dim,21,x,455);
+            if(s.Count>0) Centered(541,T("치우침   ","Leaning   ","偏向   ")+Seconds(Math.Abs(s.AverageOffset))+
+                (s.AverageOffset==0?"":s.AverageOffset>0?T(" 늦음"," late"," 偏晚"):T(" 빠름"," early"," 偏早")),Dim,21,x,455);
         }
     }
 }

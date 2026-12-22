@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -20,7 +21,10 @@ namespace Duet
         private Task<Item?> _lookup;
         private Task<bool> _download;
         private Item? _pendingItem;
-        private string _requested;
+        private string _requested, _file;
+        // Items opened in this session. The game's list only has subscribed ones, so a shared level
+        // would otherwise go back to Steam before every retry.
+        private static readonly Dictionary<ulong, string> Opened = new Dictionary<ulong, string>();
         private string _localPath;
         private string _failure;
         private bool _loadWhenReady;
@@ -49,6 +53,19 @@ namespace Duet
             return null;
         }
 
+        /// <summary>Marks the open chart when a Workshop item holds several and this is not the main one.</summary>
+        public string CurrentFile()
+        {
+            string key = Current();
+            var paths = GCS.customLevelPaths;
+            if (key == null || key[0] != 'w' || paths == null || paths.Length == 0) return null;
+            string path = paths[Mathf.Clamp(GCS.customLevelIndex, 0, paths.Length - 1)];
+            if (string.IsNullOrEmpty(path) || !Path.IsPathRooted(path) || !path.EndsWith(".adofai", StringComparison.OrdinalIgnoreCase)) return null;
+            path = Path.GetFullPath(path);
+            string main = FindLevelFile(Path.GetDirectoryName(path), null);
+            return main == null || string.Equals(main, path, StringComparison.OrdinalIgnoreCase) ? null : LevelFile.Mark(Path.GetFileName(path));
+        }
+
         public string Title()
         {
             string key = Current();
@@ -59,11 +76,12 @@ namespace Duet
         }
 
         /// <summary>Starts a request; Poll must run on Unity's main thread to finish and change scenes.</summary>
-        public void Request(string key)
+        public void Request(string key, string file = null)
         {
             Cancel();
             if (!TryParseKey(key, out bool official, out string id)) { Fail("지원하지 않는 곡입니다."); return; }
             _requested = key;
+            _file = file;
             _loadWhenReady = true;
             _downloadDeadline = Time.realtimeSinceStartup + 120f;
             if (official)
@@ -76,7 +94,7 @@ namespace Duet
             string directory = FindWorkshopDirectory(workshopId);
             if (directory != null)
             {
-                _localPath = FindLevelFile(directory);
+                _localPath = FindLevelFile(directory, _file);
                 if (_localPath == null) Fail("창작마당 곡 파일을 찾지 못했습니다.");
                 else Status = "곡을 불러오는 중…";
                 return;
@@ -120,8 +138,9 @@ namespace Duet
                     if (item.IsInstalled && !item.NeedsUpdate && !item.IsDownloading && !item.IsDownloadPending)
                     {
                         if (!IsSafeWorkshopDirectory(item.Directory, item.Id)) { Fail("Steam이 안전하지 않은 창작마당 경로를 반환했습니다."); return; }
-                        _localPath = FindLevelFile(item.Directory);
+                        _localPath = FindLevelFile(item.Directory, _file);
                         if (_localPath == null) { Fail("다운로드는 끝났지만 곡 파일을 찾지 못했습니다."); return; }
+                        Opened[item.Id] = item.Directory;
                     }
                     else { Status = "Steam 창작마당 다운로드를 기다리는 중…"; return; }
                 }
@@ -138,7 +157,7 @@ namespace Duet
 
         public void Cancel()
         {
-            _requested = null;
+            _requested = _file = null;
             _localPath = null;
             _lookup = null;
             _download = null;
@@ -214,6 +233,7 @@ namespace Duet
 
         private static string FindWorkshopDirectory(ulong id)
         {
+            if (Opened.TryGetValue(id, out string opened) && Directory.Exists(opened)) return opened;
             if (SteamWorkshop.items == null) return null;
             foreach (var item in SteamWorkshop.items)
             {
@@ -228,12 +248,7 @@ namespace Duet
         {
             id = 0;
             if (string.IsNullOrEmpty(path) || !Path.IsPathRooted(path)) return false;
-            string full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            string marker = Path.DirectorySeparatorChar + "workshop" + Path.DirectorySeparatorChar + "content" + Path.DirectorySeparatorChar + GameAppId.ToString(CultureInfo.InvariantCulture) + Path.DirectorySeparatorChar;
-            int index = full.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-            if (index < 0) return false;
-            string tail = full.Substring(index + marker.Length);
-            return ulong.TryParse(tail, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id > 0;
+            return LevelFile.TryWorkshopId(Path.GetFullPath(path), out id);
         }
 
         private static bool IsSafeWorkshopDirectory(string directory, ulong id)
@@ -244,9 +259,15 @@ namespace Duet
             return full.EndsWith(Path.DirectorySeparatorChar + tail, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string FindLevelFile(string directory)
+        private static string FindLevelFile(string directory, string mark)
         {
             if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
+            if (mark != null)
+            {
+                foreach (string file in Directory.GetFiles(directory, "*.adofai", SearchOption.TopDirectoryOnly))
+                    if (LevelFile.Mark(Path.GetFileName(file)) == mark) return file;
+                return null;
+            }
             string main = Path.Combine(directory, "main.adofai");
             if (File.Exists(main)) return main;
             foreach (string file in Directory.GetFiles(directory, "*.adofai", SearchOption.TopDirectoryOnly))

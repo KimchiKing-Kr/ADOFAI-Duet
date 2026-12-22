@@ -24,6 +24,9 @@ sealed class Network
     public int BlueSent => _blueOut.Count;
     public bool Drop { get; set; }
     public bool Duplicate { get; set; }
+    // Extra one-way delay per packet. The channel is ordered, so a slow packet holds back the rest.
+    public Func<bool, long> Jitter;
+    private readonly long[] _lastDue = new long[2];
     public Network(long delay = 0, bool create = true)
     {
         _delay = ReturnDelay = delay;
@@ -35,7 +38,10 @@ sealed class Network
     {
         log.Add(text);
         if (Drop || Legacy && text.Contains("|timing|")) return;
-        var packet = new Packet(Now + (toRed ? ReturnDelay : _delay), toRed, text);
+        long due = Now + (toRed ? ReturnDelay : _delay) + (Jitter?.Invoke(toRed) ?? 0);
+        int lane = toRed ? 1 : 0;
+        if (Jitter != null) due = _lastDue[lane] = Math.Max(due, _lastDue[lane]);
+        var packet = new Packet(due, toRed, text);
         _packets.Add(packet);
         if (Duplicate) _packets.Add(packet);
     }
@@ -662,9 +668,122 @@ static class Tests
         safe.Step(50);
         Check.Eq(1, safe.Red.Ice.Misses, "repeated no-fail overload counted same beat twice");
     }
+    static void Play(Network n, string song = "b:1-X", bool noFail = false, string file = null)
+    {
+        n.Red.Offer(song, 100, false, noFail: noFail, file: file);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        n.Red.Loaded("same", "same"); n.Blue.Loaded("same", "same");
+        n.Until(() => n.Red.State == Phase.Playing && n.Blue.State == Phase.Playing);
+    }
+    static void Run(Network n, int steps) { for (int i = 0; i < steps; i++) n.Step(); }
+
+    static void ReturnCrossingCheckpointRetry()
+    {
+        var n = new Network(50); Pair(n); Play(n);
+        n.Red.CheckpointReached(4); n.Blue.CheckpointReached(4); Run(n, 10);
+        n.Red.Miss(8); Run(n, 50);
+        n.Blue.Return();
+        n.Red.Offer("b:1-X", 100, false, resume: n.Red.Checkpoint);
+        Check.Eq(Phase.Loading, n.Red.State, "retry should already be in flight");
+        n.Until(() => n.Red.State == Phase.Lobby, 1000);
+        Check.Eq(n.Red.Round, n.Blue.Round, "peers disagree about the round after a crossed return");
+        n.Red.ChooseColor(false); n.Until(() => n.Blue.Red, 1000);
+        Play(n, "b:1-1");
+
+        // A host that never saw the refusal still repairs the round by returning to the lobby.
+        var m = new Network(50); Pair(m); Play(m);
+        string key = m.HostPacket("song").Split('|')[0];
+        m.Blue.Return(); Run(m, 20);
+        m.Blue.Receive(key + "|5|lobby");
+        Check.Eq(5, m.Blue.Round, "guest did not follow the host's round");
+    }
+    static void RetryWaitsForTheEarlierLoss()
+    {
+        var n = new Network(100); Pair(n); Play(n);
+        n.Red.CheckpointReached(3); n.Blue.CheckpointReached(3);
+        n.Red.CheckpointReached(7); n.Blue.CheckpointReached(7); Run(n, 20);
+        n.Blue.Overload(7); n.Red.Miss(8);
+        n.Red.Offer("b:1-X", 100, false, resume: n.Red.Checkpoint);
+        Check.Eq(Phase.Lost, n.Red.State, "retry left before the partner's loss could arrive");
+        n.Until(() => n.Blue.State == Phase.Loading && n.Red.State == Phase.Loading, 1000);
+        foreach (var peer in new[] { n.Red, n.Blue })
+        {
+            Check.Eq(0, peer.Fire.Deaths, "host blamed for the later loss");
+            Check.Eq(1, peer.Ice.Deaths, "guest's earlier loss was dropped");
+            Check.Eq(3, peer.Resume, "retry kept a checkpoint on the failed tile");
+        }
+        var left = new Network(100); Pair(left); Play(left);
+        left.Red.Miss(8); left.Red.Offer("b:1-X", 100, false); left.Red.Return();
+        Run(left, 100);
+        Check.Is(left.Red.State == Phase.Lobby && left.Blue.State == Phase.Lobby, "a withdrawn retry started anyway");
+    }
+    static void ChosenChartTravels()
+    {
+        string mark = LevelFile.Mark("Hard.adofai");
+        Check.Eq(mark, LevelFile.Mark("hard.ADOFAI"), "file name case changed the mark");
+        Check.Is(LevelFile.ValidMark(mark) && !LevelFile.ValidMark("..\\evil") && !LevelFile.ValidMark(null), "mark validation");
+        var n = new Network(30); Pair(n); Play(n, "w:123", file: mark);
+        Check.Eq(mark, n.Blue.File, "guest would open another chart");
+        n.Blue.Miss(3); n.Until(() => n.Red.State == Phase.Lost); Run(n, 20);
+        Play(n, "w:123", file: mark);
+        Check.Is(n.Blue.File == mark && n.Blue.Ice.Deaths == 1, "retry lost the chart or the tally");
+        n.Red.Return(); n.Until(() => n.Blue.State == Phase.Lobby);
+        Play(n, "w:123");
+        Check.Is(n.Blue.File == null && n.Blue.Ice.Deaths == 0, "main chart inherited the other chart's state");
+
+        foreach (string path in new[] { @"D:\Steam\steamapps\workshop\content\977950\123", @"D:\Steam\steamapps\workshop\content\977950\123\main.adofai", "/s/steamapps/workshop/content/977950/123/a.adofai" })
+            Check.Is(LevelFile.TryWorkshopId(path, out ulong id) && id == 123, "workshop path not recognized: " + path);
+        foreach (string path in new[] { null, @"D:\levels\123\main.adofai", @"D:\steamapps\workshop\content\977950\abc\main.adofai", @"D:\steamapps\workshop\content\1\123\main.adofai" })
+            Check.Is(!LevelFile.TryWorkshopId(path, out _), "unrelated path accepted: " + path);
+    }
+    static void TimingVerdict()
+    {
+        var n = new Network(120); Pair(n); Play(n);
+        n.Red.Hit(1, 10, true); n.Red.Hit(3, -10, true);
+        n.Blue.Hit(2, 11, true); n.Blue.Hit(4, 11, true);
+        Check.Eq(0, n.Red.Verdict, "verdict before the end");
+        n.Red.Finish(); n.Blue.Finish();
+        n.Until(() => n.Red.State == Phase.Won && n.Blue.State == Phase.Won);
+        Check.Is(n.Red.Verdict == 1 && n.Blue.Verdict == -1, "one millisecond must decide, the same way on both screens");
+        Check.Is(n.Red.Fire.AverageOffset == 0 && n.Blue.Ice.AverageOffset == 11, "early and late lean");
+        Check.Is(n.Red.LocalWins == 1 && n.Blue.RemoteWins == 1 && n.Red.RemoteWins == 0, "win tally");
+
+        Play(n, "b:1-1", noFail: true);
+        n.Red.Hit(1, 5, true); n.Red.Miss(3); n.Blue.Hit(2, -40, false);
+        n.Red.Finish(); n.Blue.Finish();
+        n.Until(() => n.Red.State == Phase.Won && n.Blue.State == Phase.Won);
+        Check.Is(n.Red.Verdict == -1 && n.Blue.Verdict == 1, "a dropped beat must cost more than a loose one");
+        Check.Is(n.Red.LocalWins == 1 && n.Red.RemoteWins == 1 && n.Blue.LocalWins == 1, "tally must survive a song change");
+
+        Play(n);
+        n.Red.Hit(1, 7, true); n.Blue.Hit(2, -7, true);
+        n.Red.Finish(); n.Blue.Finish();
+        n.Until(() => n.Red.State == Phase.Won && n.Blue.State == Phase.Won);
+        Check.Is(n.Red.Verdict == 0 && n.Red.LocalWins == 1 && n.Red.RemoteWins == 1, "exact tie");
+    }
+    static void StartAgreesDespiteJitter()
+    {
+        long worst = 0, sum = 0; const int seeds = 200;
+        for (int seed = 0; seed < seeds; seed++)
+        {
+            var random = new Random(seed);
+            // 25 ms each way, usually a few ms of noise and now and then a one-sided spike.
+            var n = new Network(25) { Jitter = _ => random.Next(10) == 0 ? random.Next(40, 200) : random.Next(0, 6) };
+            for (int i = 0; i < 15000; i++) n.Step(1);
+            n.Red.Offer("b:1-X", 100, false);
+            while (n.Blue.State != Phase.Loading) n.Step(1);
+            n.Red.Loaded("s", "s"); n.Blue.Loaded("s", "s");
+            for (int i = 0; i < 9000 && n.Blue.State != Phase.Countdown; i++) n.Step(1);
+            Check.Eq(Phase.Countdown, n.Blue.State, "jitter blocked the start");
+            long skew = Math.Abs((n.Blue.StartAt - n.BlueOrigin) - (n.Red.StartAt - n.RedOrigin));
+            worst = Math.Max(worst, skew); sum += skew;
+        }
+        Console.WriteLine($"start skew under jitter: mean {sum / (double)seeds:0.0} ms, worst {worst} ms");
+        Check.Is(worst <= 5, "network jitter leaked into the shared start");
+    }
     public static void Main()
     {
-        var tests = new Action[] { RoomTests.Run, ChartTests.RelativeChartRules, ExtendedChartAndLegacyPeer, PauseRaceAndStaleResume, PauseDurationAcrossPeers, FirstContactTimeout, WithdrawReadyDuringOffer, PartnerTurnOverloadIsAttributedAndNoFailCountsIt, LobbyPreviewAndSilentMarks, HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries };
+        var tests = new Action[] { RoomTests.Run, ChartTests.RelativeChartRules, ExtendedChartAndLegacyPeer, PauseRaceAndStaleResume, PauseDurationAcrossPeers, FirstContactTimeout, WithdrawReadyDuringOffer, PartnerTurnOverloadIsAttributedAndNoFailCountsIt, LobbyPreviewAndSilentMarks, HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries, ReturnCrossingCheckpointRetry, RetryWaitsForTheEarlierLoss, ChosenChartTravels, TimingVerdict, StartAgreesDespiteJitter };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }

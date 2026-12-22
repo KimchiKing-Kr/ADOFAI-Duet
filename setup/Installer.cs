@@ -91,6 +91,8 @@ namespace DuetSetup
             string core = Path.Combine(bepinex, "core");
             bool hasUnknownBepInExFiles = (Directory.Exists(core) && Directory.GetFiles(core).Length != 0) || HasOtherPlugins(root);
             string plugin = Path.Combine(pluginDir, "Duet.dll");
+            if (File.Exists(Path.Combine(bepinex, "plugins", "Duet.dll")))
+                throw new InvalidOperationException("직접 복사한 BepInEx\\plugins\\Duet.dll이 있습니다. 이 파일을 지운 뒤 다시 설치해 주세요.");
             if (IsChanged(plugin, SourcePlugin))
                 throw new InvalidOperationException("기존 Duet.dll과 버전이 다릅니다. 제거 후 다시 설치해 주세요.");
             if (!ownsLoader && !hasBepInEx && (anyLoaderTarget || hasUnknownBepInExFiles))

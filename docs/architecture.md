@@ -1,5 +1,15 @@
 # Integration boundaries
 
+PeerClock keeps the round trips of the last 30 seconds and maps the partner's clock with the quickest one. A slow reply cannot replace a better sample, and start and resume leads outrun the slowest of the last eight. One-way asymmetry of the best sample and each game's frame boundary remain. Judgement never depends on either.
+
+After a loss the host holds a retry until the guest answers a ping sent after that loss. The channel is ordered, so an earlier guest loss has arrived by then and both sides agree on the failed tile, the tally and the checkpoint. A guest that already returned to the lobby refuses a checkpoint retry by adopting its round and answering `lobby`. A host's `lobby` with a newer round also moves the guest to that round.
+
+If a Workshop item has several charts and the host opened one other than the default, `file|<mark>` precedes the offer. The mark is a hash of the file name and is only matched against files already in the item's folder.
+
+The timing verdict compares mean absolute error in whole milliseconds from the hit reports both peers hold, so no result message is needed. Wins belong to people and last for the connection.
+
+When the partner's session closes, the host drops only the pair and keeps the Steam lobby. It does not redial the same member until the roster changes. The guest leaves the lobby.
+
 The first connection expires after 15 seconds without a completed handshake. Normalize a successful zero-lobby result to an empty list. Each 0.6.1 peer sends an additional timing description (including hold lengths and planet counts) before the original ready message on the ordered channel. Only pairs that both supplied the extra description use the new comparison and pause messages. Reset those capabilities and pause counters on each offer.
 
 When either player pauses, stop locally and notify the partner immediately. A resume proposes the same cumulative stopped time for both players, with one RTT plus 150 ms of lead. Each side subtracts the time it has already spent paused. Use the earlier target for simultaneous resumes, ignore stale pause IDs and let the game thread toggle native playback. This compensates for unequal pause intervals without seeking music or changing calibration. It cannot remove pre-existing start skew or a late resume beyond the lead.

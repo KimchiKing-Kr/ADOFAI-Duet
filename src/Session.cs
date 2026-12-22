@@ -16,7 +16,14 @@ namespace Duet
         public int Overlaps => _overlapTiles.Count;
         public long ExtraPresses { get; private set; }
         public int Misses => _missTiles.Count;
-        public int Exact, Deaths;
+        public int Exact, Deaths, Wins;
+        // Compare timing in whole milliseconds: both peers hold the same integers and reach the
+        // same verdict. A dropped beat weighs as much as the widest error that counts.
+        private const int WorstError = 200;
+        public int AverageError => Count + Misses == 0 ? 0 : (int)Math.Round((_events.Sum(e => (long)Math.Min(WorstError, Math.Abs(e.offset))) +
+            (long)WorstError * Misses) / (double)(Count + Misses), MidpointRounding.AwayFromZero);
+        // Positive is late. Shows whether a player leans early or late over the whole run.
+        public int AverageOffset => Count == 0 ? 0 : (int)Math.Round(_events.Sum(e => (long)e.offset) / (double)Count, MidpointRounding.AwayFromZero);
         public int Offset => Count == 0 ? 0 : _events[Count - 1].offset;
         public int Tile => Count == 0 ? 0 : _events[Count - 1].tile;
         public void Add(int tile, int offset, bool exact)
@@ -73,6 +80,8 @@ namespace Duet
         public Phase State { get; private set; } = Phase.Pairing;
         public int Round { get; private set; }
         public string Song { get; private set; }
+        /// <summary>Mark of the chosen chart when it is not the Workshop item's main file.</summary>
+        public string File { get; private set; }
         public int Speed { get; private set; }
         public bool Practice { get; private set; }
         public int PracticeFirst { get; private set; } = 1;
@@ -83,8 +92,13 @@ namespace Duet
         public int Checkpoint { get; private set; }
         public bool CleanDuet => State == Phase.Won && Resume == 0 && Fire.Count > 0 && Ice.Count > 0 &&
             Fire.Overlaps == 0 && Ice.Overlaps == 0 && Fire.Misses == 0 && Ice.Misses == 0;
+        /// <summary>1 when the local player kept better time, -1 for the partner, 0 for an exact tie.</summary>
+        public int Verdict => State != Phase.Won || _local.Count == 0 || _remote.Count == 0 ? 0 :
+            Math.Sign(_remote.AverageError - _local.AverageError);
+        public int LocalWins => _local.Wins;
+        public int RemoteWins => _remote.Wins;
         public string Error { get; private set; }
-        public int Rtt { get; private set; } = -1;
+        public int Rtt => _peerClock.Rtt;
         public long StartAt { get; private set; }
         public int FailedAt { get; private set; }
         public bool Overloaded { get; private set; }
@@ -113,9 +127,14 @@ namespace Duet
         private bool ChartsMatch => _mine == _theirs && (!TimedPause || _myChart == _peerChart);
         private int _pauseId;
         private long _pausedAt, _pausedMs, _resumeTotal;
-        private long _heard, _nextPing, _ping = -1, _offset, _bestTime, _deadline;
+        private readonly PeerClock _peerClock = new PeerClock();
+        private long _heard, _nextPing, _ping = -1, _deadline;
+        // A loss is final once the partner has answered a ping sent after it.
+        private long _settlePing = -1;
+        private bool _settled = true;
+        private Action _retry;
+        private string _offeredFile;
         private bool _finished, _otherFinished, _synced;
-        private int _best = int.MaxValue;
         private int _localCheckpoint, _remoteCheckpoint;
         private readonly HashSet<int> _localCheckpoints = new HashSet<int>();
         private readonly HashSet<int> _remoteCheckpoints = new HashSet<int>();
@@ -149,13 +168,25 @@ namespace Duet
                 if (!Paired) Greet();
                 else if (_ping < 0 || now - _ping > 2000) { _ping = now; Send("p|" + now); }
             }
+            if (State != Phase.Lost) _retry = null;
+            else if (!_settled && _settlePing < 0 && now > _ping)
+            {
+                _settlePing = _ping = now;
+                Send("p|" + now);
+            }
+            else if (_settled && _retry != null)
+            {
+                var retry = _retry;
+                _retry = null;
+                retry();
+            }
             if (State == Phase.Loading)
             {
                 if (now > _deadline) { Abort("곡 준비 시간이 초과됐어요."); return; }
                 if (Host && _mine != null && _theirs != null && Rtt >= 0 && _synced)
                 {
                     if (!ChartsMatch) { Abort("두 채보나 게임 설정이 달라요."); return; }
-                    StartAt = now + Math.Max(Retry && PeerMarks ? 650 : 1800, 4 * Rtt + 500);
+                    StartAt = now + Math.Max(Retry && PeerMarks ? 650 : 1800, 4 * _peerClock.Slowest + 500);
                     State = Phase.Countdown;
                     Send("go|" + StartAt);
                 }
@@ -183,19 +214,27 @@ namespace Duet
             Send("color|" + (red ? "r" : "b"));
         }
 
-        public void Offer(string song, int percent, bool practice, int first = 1, int length = 20, bool noFail = false, int resume = 0)
+        public void Offer(string song, int percent, bool practice, int first = 1, int length = 20, bool noFail = false, int resume = 0, string file = null)
         {
-            if (!Host || !Paired || Busy || !ValidSong(song) || !ValidSpeed(percent)) return;
+            if (!Host || !Paired || Busy || !ValidSong(song) || !ValidSpeed(percent) || (file != null && !LevelFile.ValidMark(file))) return;
             if (!practice) { first = 1; length = 20; }
             if (!ValidRange(first, length)) return;
-            if (!ValidResume(song, percent, practice, noFail, resume)) return;
-            Begin(Round + 1, song, percent, practice, first, length, noFail, resume);
+            if (!ValidResume(song, file, percent, practice, noFail, resume)) return;
+            if (State == Phase.Lost && !_settled)
+            {
+                // The partner may have failed earlier. Agree on that before the next attempt.
+                _retry = () => Offer(song, percent, practice, first, length, noFail,
+                    ValidResume(song, file, percent, practice, noFail, resume) ? resume : Checkpoint, file);
+                return;
+            }
+            // Precedes the offer on the ordered channel. Older peers ignore it and open the main chart.
+            if (file != null) Send("file|" + file);
+            Begin(Round + 1, song, file, percent, practice, first, length, noFail, resume);
             Send("song|" + song + "|" + percent + "|" + (practice ? "1" : "0") + "|" + (Red ? "r" : "b") + "|" + first + "|" + length + "|" + (noFail ? "1" : "0") + "|" + resume);
         }
-        private bool ValidResume(string song, int speed, bool practice, bool noFail, int resume) => resume >= 0 &&
-            (resume == 0 || (State == Phase.Lost && !practice && !Practice && Song == song && Speed == speed && NoFail == noFail &&
-                resume < FailedAt && (Host ? Checkpoint == resume :
-                    _localCheckpoints.Contains(resume) && _remoteCheckpoints.Contains(resume))));
+        private bool ValidResume(string song, string file, int speed, bool practice, bool noFail, int resume) => resume >= 0 &&
+            (resume == 0 || (State == Phase.Lost && !practice && !Practice && Song == song && File == file && Speed == speed && NoFail == noFail &&
+                resume < FailedAt && _localCheckpoints.Contains(resume) && _remoteCheckpoints.Contains(resume)));
         private static bool ValidSong(string song)
         {
             if (song == null || song.Length < 3 || song.Length > 24 || song[1] != ':') return false;
@@ -213,13 +252,18 @@ namespace Duet
         private static bool ValidRange(int first, int length) =>
             first >= 1 && length >= 1 && first + (long)length - 1 <= 1000000;
 
-        private void Begin(int round, string song, int speed, bool practice, int first, int length, bool noFail, int resume)
+        private void Begin(int round, string song, string file, int speed, bool practice, int first, int length, bool noFail, int resume)
         {
-            Retry = (State == Phase.Lost || State == Phase.Won) && song == Song;
+            bool sameSong = song == Song && file == File;
+            Retry = (State == Phase.Lost || State == Phase.Won) && sameSong;
+            _retry = null;
+            _settled = true;
+            _settlePing = -1;
+            _offeredFile = null;
             Preview = null;
             IdleSeconds = 0;
             PeerIsPicking = false;
-            bool retry = resume > 0 && Song == song && !Practice && !practice;
+            bool retry = resume > 0 && sameSong && !Practice && !practice;
             if (retry)
             {
                 Fire.TruncateAfter(resume);
@@ -227,12 +271,13 @@ namespace Duet
             }
             else
             {
-                Fire.Clear(Song != song);
-                Ice.Clear(Song != song);
+                Fire.Clear(!sameSong);
+                Ice.Clear(!sameSong);
             }
             ResetCheckpoints(resume);
             Round = round;
             Song = song;
+            File = file;
             Speed = speed;
             Practice = practice;
             PracticeFirst = first;
@@ -341,6 +386,7 @@ namespace Duet
             _remoteCheckpoint = _remoteCheckpoints.Count == 0 ? 0 : _remoteCheckpoints.Max();
             RecomputeCheckpoint();
             (red ? Fire : Ice).Deaths++;
+            if (Host && State != Phase.Lost) { _settled = false; _settlePing = -1; }
             State = Phase.Lost;
         }
         public void Finish()
@@ -348,9 +394,17 @@ namespace Duet
             if (State != Phase.Playing) return;
             _finished = true;
             _waitingSince = _clock();
-            State = _otherFinished ? Phase.Won : Phase.Waiting;
+            if (_otherFinished) Win();
+            else State = Phase.Waiting;
             _deadline = _clock() + 15000;
             Send("end");
+        }
+        private void Win()
+        {
+            State = Phase.Won;
+            if (Practice) return;
+            if (Verdict > 0) _local.Wins++;
+            else if (Verdict < 0) _remote.Wins++;
         }
         public void Pause(bool paused)
         {
@@ -370,7 +424,7 @@ namespace Duet
             {
                 // Stop immediately. Equal cumulative downtime brings the two playheads
                 // back together even when the other player resumes, without seeking audio.
-                _resumeTotal = _pausedMs + now - _pausedAt + Rtt + 150;
+                _resumeTotal = _pausedMs + now - _pausedAt + Math.Min(2000, _peerClock.Slowest) + 150;
                 Send("resume|" + _pauseId + "|" + _resumeTotal);
             }
         }
@@ -440,16 +494,11 @@ namespace Duet
             string op = a[2];
             if (op == "bye") { Error = "친구가 나갔어요."; State = Phase.Closed; return; }
             if (op == "p" && a.Length == 4 && Number(a[3], out var sent)) { Send("q|" + sent + "|" + now); return; }
+            if (op == "q" && a.Length == 5 && _settlePing >= 0 && Number(a[3], out var settled) && settled >= _settlePing) _settled = true;
             if (op == "q" && a.Length == 5 && Number(a[3], out var echo) && echo == _ping && Number(a[4], out var remote) && now - echo <= 2000)
             {
                 _ping = -1;
-                Rtt = (int)(now - echo);
-                if (Rtt <= _best || now - _bestTime > 10000)
-                {
-                    _bestTime = now;
-                    _best = Rtt;
-                    _offset = remote - echo - Rtt / 2;
-                }
+                _peerClock.Add(echo, remote, now);
                 if (State == Phase.Loading && Ready) Send("sync");
                 return;
             }
@@ -467,6 +516,11 @@ namespace Duet
                 PeerIsPicking = a[5] == "1";
                 return;
             }
+            if (op == "file" && !Host && !Busy && round == Round && a.Length == 4 && LevelFile.ValidMark(a[3]))
+            {
+                _offeredFile = a[3];
+                return;
+            }
             // The offer includes the final selection even if the lobby preview has not arrived yet.
             if (op == "song" && !Host && !Busy && round == Round + 1 && a.Length == 11 && ValidSong(a[3])
                 && int.TryParse(a[4], out int speed) && ValidSpeed(speed) && (a[5] == "0" || a[5] == "1")
@@ -475,13 +529,27 @@ namespace Duet
                 && int.TryParse(a[8], NumberStyles.None, CultureInfo.InvariantCulture, out int length)
                 && ValidRange(first, length) && (a[5] == "1" || (first == 1 && length == 20))
                 && (a[9] == "0" || a[9] == "1") && int.TryParse(a[10], NumberStyles.None, CultureInfo.InvariantCulture, out int resume)
-                && ValidResume(a[3], speed, a[5] == "1", a[9] == "1", resume)
-                && (resume == 0 || Red == (a[6] == "b")))
+                && resume >= 0)
             {
+                string file = _offeredFile;
+                if (!ValidResume(a[3], file, speed, a[5] == "1", a[9] == "1", resume) || (resume != 0 && Red != (a[6] == "b")))
+                {
+                    // We already left for the lobby while the retry was in flight. Without an answer
+                    // the host would wait on a round we never joined, and later offers would not match.
+                    if (State == Phase.Lobby)
+                    {
+                        Round = round;
+                        _offeredFile = null;
+                        Send("lobby");
+                    }
+                    return;
+                }
                 Red = a[6] == "b";
-                Begin(round, a[3], speed, a[5] == "1", first, length, a[9] == "1", resume);
+                Begin(round, a[3], file, speed, a[5] == "1", first, length, a[9] == "1", resume);
                 return;
             }
+            // The host decides the round. Its return to the lobby also repairs a round we missed.
+            if (op == "lobby" && !Host && !Busy && round > Round) Round = round;
             if (round != Round || round == 0) return;
             if (op == "lobby") { State = Phase.Lobby; ResetCheckpoints(); return; }
             if (op == "abort" && Busy) { Error = "친구 쪽에서 플레이를 중단했어요."; State = Phase.Error; return; }
@@ -494,7 +562,7 @@ namespace Duet
                 if (op == "ready" && a.Length == 4) _theirs = a[3];
                 if (op == "go" && !Host && Ready && ChartsMatch && Rtt >= 0 && a.Length == 4 && Number(a[3], out long hostTime))
                 {
-                    StartAt = hostTime - _offset;
+                    StartAt = hostTime - _peerClock.Offset;
                     if (StartAt < now - 50 || StartAt > now + 10000) Abort("출발 시간을 맞추지 못했어요.");
                     else State = Phase.Countdown;
                 }
@@ -540,7 +608,7 @@ namespace Duet
             if (op == "end")
             {
                 _otherFinished = true;
-                if (_finished) State = Phase.Won;
+                if (_finished) Win();
             }
             if (op != "pause" && op != "resume") return;
             if (TimedPause)

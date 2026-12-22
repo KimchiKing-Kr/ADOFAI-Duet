@@ -60,7 +60,7 @@ namespace Duet
                 if (peer != 0 && !_leaving) Connect(peer, _rooms.PeerName);
                 else _boundPeer = 0;
             }
-            _guestReady = _host && peer != 0 && _rooms.PeerReady;
+            _guestReady = _host && peer != 0 && _room != null && _rooms.PeerReady;
         }
 
         private void EndPair()
@@ -119,7 +119,7 @@ namespace Duet
             _adoptScene = !_practice && !GCS.practiceMode && !GCS.speedTrialMode && _speed == 100 &&
                 c?.playerOne?.currFloor?.seqID == 0 && !c.isCutscene && !c.paused && GCS.checkpointNum == 0
                 ? SceneManager.GetActiveScene().handle : 0;
-            r.Offer(key, _speed, _practice, _first, _length, _noFail);
+            r.Offer(key, _speed, _practice, _first, _length, _noFail, file: _songs.CurrentFile());
         }
 
         private void ResetRange(string key)

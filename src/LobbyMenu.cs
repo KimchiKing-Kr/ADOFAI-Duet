@@ -34,14 +34,14 @@ namespace Duet
                 var code=Now()<_copiedUntil?T("복사됨","Copied","已复制"):_rooms.RoomCode;
                 if (Choice(new Rect(65,30,365,49),code,size:22))
                 { GUIUtility.systemCopyBuffer=_rooms.RoomCode; _copiedUntil=Now()+1400; }
-                if (host && paired && Choice(new Rect(955,374,240,45),_confirmKick ?
+                if (host && _rooms.PeerId!=0 && Choice(new Rect(955,374,240,45),_confirmKick ?
                     T("정말 내보내기","Confirm removal","确认移出"):T("내보내기","Remove","移出"),size:18))
                 {
                     if (_confirmKick) { _rooms.Kick(); _confirmKick=false; _nextRoster=0; return; }
                     _confirmKick=true;
                 }
                 if (host && _confirmKick && Choice(new Rect(1190,374,120,45),T("취소","Cancel","取消"),size:18))_confirmKick=false;
-                if (host && !paired && ActionAt(1005,398,T("Steam 초대","Invite on Steam","Steam 邀请"),Gold,355,24)) _rooms.Invite();
+                if (host && _rooms.PeerId==0 && ActionAt(1005,398,T("Steam 초대","Invite on Steam","Steam 邀请"),Gold,355,24)) _rooms.Invite();
                 Chat();
             }
             if (host)
