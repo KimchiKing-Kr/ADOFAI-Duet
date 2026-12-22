@@ -21,8 +21,11 @@ namespace Duet
             return planet != null && planet.planetRenderer != null ? planet : null;
         }
 
+        private int _redFrame = -1, _blueFrame = -1;
         private void CachePlanet(bool red)
         {
+            if ((red ? _redFrame : _blueFrame) == Time.frameCount) return;
+            if (red) _redFrame = Time.frameCount; else _blueFrame = Time.frameCount;
             var planet = FindPlanet(red);
             var renderer = planet?.planetRenderer;
             if (renderer == null) return;

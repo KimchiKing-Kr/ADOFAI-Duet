@@ -15,4 +15,8 @@
     <Reference Include="$(Managed)\mscorlib.dll;$(Managed)\netstandard.dll;$(Managed)\System*.dll" ExternallyResolved="true" Private="false" />
     <Reference Include="$(Managed)\Assembly-CSharp*.dll;$(Managed)\Facepunch.Steamworks.Win64.dll;$(Managed)\UnityEngine*.dll;$(Managed)\Newtonsoft.Json.dll;$(Managed)\Unity.TextMeshPro.dll;$(Managed)\RDTools.dll;$(Managed)\Rewired_Core.dll;$(BepInExDir)\core\BepInEx.dll;$(BepInExDir)\core\0Harmony.dll" ExternallyResolved="true" Private="false" />
   </ItemGroup>
+  <Target Name="CheckReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(Managed)\Assembly-CSharp.dll')" Text="Set GameDir to the game's installation folder. Not found: $(Managed)\Assembly-CSharp.dll" />
+    <Error Condition="!Exists('$(BepInExDir)\core\BepInEx.dll')" Text="Set BepInExDir to the BepInEx 5 folder. Not found: $(BepInExDir)\core\BepInEx.dll" />
+  </Target>
 </Project>

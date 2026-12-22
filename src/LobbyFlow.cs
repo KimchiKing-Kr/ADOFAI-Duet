@@ -51,7 +51,8 @@ namespace Duet
                 _message = _chat = "";
             }
             if (_leaving || Now() < _nextRoster) return;
-            _nextRoster = Now() + 150;
+            // Departures reach us over the link first. Leave Steam's roster alone during a song.
+            _nextRoster = Now() + (_room != null && _room.Active ? 1000 : 150);
             ulong peer = _rooms.PeerId;
             if (_boundPeer != peer)
             {
@@ -60,7 +61,7 @@ namespace Duet
                 if (peer != 0 && !_leaving) Connect(peer, _rooms.PeerName);
                 else _boundPeer = 0;
             }
-            _guestReady = _host && peer != 0 && _rooms.PeerReady;
+            _guestReady = _host && peer != 0 && _room != null && _rooms.PeerReady;
         }
 
         private void EndPair()
@@ -119,7 +120,7 @@ namespace Duet
             _adoptScene = !_practice && !GCS.practiceMode && !GCS.speedTrialMode && _speed == 100 &&
                 c?.playerOne?.currFloor?.seqID == 0 && !c.isCutscene && !c.paused && GCS.checkpointNum == 0
                 ? SceneManager.GetActiveScene().handle : 0;
-            r.Offer(key, _speed, _practice, _first, _length, _noFail);
+            r.Offer(key, _speed, _practice, _first, _length, _noFail, file: _songs.CurrentFile());
         }
 
         private void ResetRange(string key)
@@ -135,7 +136,7 @@ namespace Duet
             if (!_rooms.Active || r.Host) return false;
             // A Steam readiness update can lag one offer. Return to the room without loading.
             if (!_rooms.Ready) { r.Return(); return true; }
-            if (_rooms.RequiresApproval && _approvedSong != r.Song && Songs.NeedsDownload(r.Song))
+            if (_rooms.RequiresApproval && _approvedSong != r.Song && Songs.NeedsDownload(r.Song, r.File))
             {
                 _waitingApproval = _open = true;
                 return true;
