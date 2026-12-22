@@ -8,7 +8,6 @@ namespace Duet
     public sealed partial class Plugin
     {
         private readonly Rooms _rooms = new Rooms();
-        private ulong _boundPeer;
         private bool _inRoom, _showOptions, _details, _wantedRed = true, _waitingApproval;
         private long _inputAfter, _nextStatus, _lastActivity, _nextRoster, _copiedUntil;
         private bool _guestReady;
@@ -36,7 +35,7 @@ namespace Duet
                 if (_inRoom)
                 {
                     _inRoom = false;
-                    _boundPeer = 0;
+                    _rooms.Binding.Bind(0);
                     EndPair();
                     _pageMode = Page.Home;
                 }
@@ -54,12 +53,11 @@ namespace Duet
             // Departures reach us over the link first. Leave Steam's roster alone during a song.
             _nextRoster = Now() + (_room != null && _room.Active ? 1000 : 150);
             ulong peer = _rooms.PeerId;
-            if (_boundPeer != peer)
+            if (_rooms.Binding.Changed(peer))
             {
-                if (_boundPeer != 0) EndPair();
-                _boundPeer = peer;
-                if (peer != 0 && !_leaving) Connect(peer, _rooms.PeerName);
-                else _boundPeer = 0;
+                if (_rooms.Binding.Id != 0) EndPair();
+                _rooms.Binding.Bind(_leaving ? 0 : peer);
+                if (_rooms.Binding.Id != 0) Connect(peer, _rooms.PeerName);
             }
             _guestReady = _host && peer != 0 && _room != null && _rooms.PeerReady;
         }

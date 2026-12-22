@@ -1,5 +1,7 @@
 # Status
 
+0.7.0 · After #12, fixed fast re-entry by the same Steam account. Covered the roster transition in the shared tests and simulated the callbacks locally. See docs/verification.md for the two-process game runs and the remaining directional delay bias. Two-account Steam testing is still open.
+
 0.6.1 · [#9](https://github.com/KimchiKing-Kr/ADOFAI-Duet/issues/9): empty search results, silent first contact, repeated pauses across peers and hold/planet mismatches covered. See docs/verification.md for the distinction between simulated Steam callbacks and actual gameplay.
 
 See the repository tasks.md for outstanding player-visible requests. Research, planet assignment, session logic, UI, game hooks, loader, tests and the Windows setup tool are in this change. Verification evidence is in docs/verification.md. External Steam testing remains open.

@@ -2,6 +2,29 @@ using Duet;
 
 public static class RoomTests
 {
+    public static void SameAccountRejoinsBetweenPolls()
+    {
+        var binding = new PeerBinding();
+        binding.Bind(2);
+        binding.Joined(2);
+        binding.Left(3);
+        binding.Joined(3);
+        Check.Is(!binding.Changed(2), "an unrelated or late join reset the pair");
+        binding.Left(2);
+        Check.Is(!binding.Changed(2), "Steam may still list the departing member");
+        binding.Joined(2);
+        Check.Is(binding.Changed(2), "the same account rejoined while the host was leaving the song");
+        binding.Bind(2);
+        binding.Joined(2);
+        Check.Is(!binding.Changed(2), "a single rejoin caused a second reconnect");
+        binding.Left(2);
+        binding.Joined(2);
+        binding.Left(2);
+        Check.Is(!binding.Changed(2) && binding.Changed(0), "a second departure left a pending reconnect");
+        binding.Bind(0);
+        Check.Is(binding.Changed(2) && binding.Changed(3), "an empty seat cannot accept a new peer");
+    }
+
     public static void Run()
     {
         if (!RoomCode.TryParse("12345678901234567", out ulong parsed) || parsed != 12345678901234567UL)

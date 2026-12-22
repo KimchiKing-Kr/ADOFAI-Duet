@@ -31,4 +31,4 @@
 
 [NeoUMM 26.1.9](https://github.com/modlist-org/NeoUMM/releases/tag/v26.1.9)가 Windows용 얼불춤을 인식하고 modlist와 TUF에서 기존 모드를 검색하는 것까지 확인했습니다. 이어서 시험용 게임 폴더에만 NeoUMM을 적용하고 `BepInEx/plugins/Duet.dll` 한 파일로 구성한 ZIP을 관리자의 파일 설치 기능으로 넣었습니다. `Mods/Duet-BepInEx/Duet.dll`이 생성됐고 원본 DLL과 해시가 같았습니다. 실제 게임 두 개에서 모두 듀엣이 켜지고 1-X 구간을 완주했습니다. [시험 기록](verification.md)에서 확인할 수 있습니다.
 
-지금은 [모드 전용 ZIP](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/download/v0.6.1/Duet-BepInEx.zip)을 NeoUMM에 직접 넣는 방식입니다. [NeoUMM의 파일 설치 안내](https://neoumm.modlist.org/)에 따라 ZIP을 끌어 놓을 수 있습니다. 시험에서는 같은 관리자의 명령줄 설치를 사용했습니다. 모드 로더가 없는 Windows PC에서는 [복사용 ZIP](../README.md#파일은-하나만-고르세요)을 풀어 네 항목을 게임 폴더에 붙여넣으면 됩니다.
+지금은 [모드 전용 ZIP](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/download/v0.7.0/Duet-BepInEx.zip)을 NeoUMM에 직접 넣는 방식입니다. [NeoUMM의 파일 설치 안내](https://neoumm.modlist.org/)에 따라 ZIP을 끌어 놓을 수 있습니다. 시험에서는 같은 관리자의 명령줄 설치를 사용했습니다. 모드 로더가 없는 Windows PC에서는 [복사용 ZIP](../README.md#파일은-하나만-고르세요)을 풀어 네 항목을 게임 폴더에 붙여넣으면 됩니다.
