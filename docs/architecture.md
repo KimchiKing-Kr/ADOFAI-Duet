@@ -32,4 +32,4 @@ New peers announce visuals before ready. It enables per-note grades, excess-pres
 
 The setup tool owns only its own manifest tokens. Other plugins and modified files survive removal. Keep probes and all original game binaries outside this repository.
 
-While playing, OnGUI skips the layout pass, text is measured once per string, planets are read once per frame and the Steam roster once per second. `compile/` builds every plugin source against public packages and hand-written game types. It catches our own errors, not a changed game API.
+While playing, OnGUI skips the layout pass, text is measured once per string, planets are read once per frame and the Steam roster once per second. `compile/` builds every plugin source against public packages and exact declarations of the game members it uses. The shared check and the release both use it. It cannot notice a changed game, so `tests -- --game` compares the result with an installed one (docs/release.md).

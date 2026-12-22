@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\src\ChartSignature.cs" Link="ChartSignature.cs" />
@@ -18,5 +19,6 @@
   <ItemGroup>
     <!-- Builds the plugin sources too, so the shared check catches errors outside the tested files. -->
     <ProjectReference Include="..\compile\Compile.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
   </ItemGroup>
 </Project>

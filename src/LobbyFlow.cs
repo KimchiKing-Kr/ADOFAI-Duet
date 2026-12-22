@@ -13,7 +13,7 @@ namespace Duet
         private bool _guestReady;
         private string _approvedSong, _pendingSong, _code = "", _chat = "";
         private Vector3 _pointer;
-        private int _adoptScene;
+        private Scene _adoptScene;
         private enum Page { Home, Public, Code, Legacy }
         private Page _pageMode;
 
@@ -69,7 +69,7 @@ namespace Duet
             _room = null;
             _friend = null;
             _confirmKick = false;
-            _adoptScene = 0;
+            _adoptScene = default;
             _chat = "";
             _approvedSong = _pendingSong = null;
             _waitingApproval = _showOptions = _guestReady = false;
@@ -117,7 +117,7 @@ namespace Duet
             // The host is already at the original start for most songs. Keep its camera, intro and scene.
             _adoptScene = !_practice && !GCS.practiceMode && !GCS.speedTrialMode && _speed == 100 &&
                 c?.playerOne?.currFloor?.seqID == 0 && !c.isCutscene && !c.paused && GCS.checkpointNum == 0
-                ? SceneManager.GetActiveScene().handle : 0;
+                ? SceneManager.GetActiveScene() : default;
             r.Offer(key, _speed, _practice, _first, _length, _noFail, file: _songs.CurrentFile());
         }
 

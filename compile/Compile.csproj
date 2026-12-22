@@ -1,19 +1,33 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Compiles the whole plugin without game files. It is never run or shipped. Game.cs declares only
-       the game members the plugin uses, so a real build is still needed to prove they exist. -->
+  <!-- Compiles the whole plugin without game files, against the declarations in game/Game.cs.
+       The shared check uses it to catch errors. With BepInExDir set it makes the release Duet.dll. -->
   <PropertyGroup>
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>Duet</AssemblyName>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildThisFileDirectory)..=/duet</PathMap>
     <NoWarn>CS0649;CS0169;CS0414;NU1701</NoWarn>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\src\*.cs" />
+    <ProjectReference Include="game\Assembly-CSharp.csproj" Private="false" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" IncludeAssets="compile" />
-    <PackageReference Include="Facepunch.Steamworks" Version="2.3.3" />
-    <PackageReference Include="HarmonyX" Version="2.10.1" />
+    <PackageReference Include="Facepunch.Steamworks" Version="2.3.3" IncludeAssets="compile" />
+    <PackageReference Include="HarmonyX" Version="2.10.1" IncludeAssets="none" Condition="'$(BepInExDir)' != ''" />
+    <PackageReference Include="HarmonyX" Version="2.10.1" IncludeAssets="compile" Condition="'$(BepInExDir)' == ''" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BepInExDir)' == ''">
+    <Compile Include="BepInEx.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BepInExDir)' != ''">
+    <Reference Include="$(BepInExDir)\core\BepInEx.dll;$(BepInExDir)\core\0Harmony.dll" Private="false" />
   </ItemGroup>
 </Project>
