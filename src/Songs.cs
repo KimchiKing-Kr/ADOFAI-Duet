@@ -211,7 +211,7 @@ namespace Duet
         private static bool IsOfficialPlayable(string id)
         {
             if (!IsOfficialId(id)) return false;
-            string world = id.Substring(0, id.IndexOf('-', StringComparison.Ordinal));
+            string world = id.Substring(0, id.IndexOf('-'));
             bool knownWorld = WorldData.allWorlds.Contains(world);
             if (!knownWorld || !RDUtils.CheckDLCLevelPlayable(id)) return false;
 

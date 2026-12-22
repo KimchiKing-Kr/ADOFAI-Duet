@@ -1,0 +1,56 @@
+# A tag such as v0.7.1 builds the release files here, records where they came from and leaves a draft release.
+# A person tests the draft in the game and publishes it. Pull requests only build.
+name: release
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+permissions: {}
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      # Without this the first restore would rewrite a lock file that does not match, and the rest would accept it.
+      - run: dotnet restore tests --locked-mode
+      - run: dotnet run --project tests --no-restore
+      - run: .\tests\Package.ps1
+        shell: pwsh
+      - run: .\setup\Package.ps1
+        shell: pwsh
+      - run: .\tests\Installer.ps1 -Package artifacts\stage
+        shell: powershell
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: artifacts/release/
+          if-no-files-found: error
+  draft:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    # Only this job can write, and it runs no code from the repository.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*
+      - run: gh release create "$TAG" release/* --draft --verify-tag --title "Duet ${TAG#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}

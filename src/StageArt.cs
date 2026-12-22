@@ -49,48 +49,49 @@ namespace Duet
 
         private static string PlanetPresetName(PlanetColorPreset preset, bool red)
         {
-            switch (preset)
+            // By name, not number: the numbers belong to the game and may move.
+            switch (preset.ToString())
             {
-                case PlanetColorPreset.DefaultRed:
-                case PlanetColorPreset.CoopRed: return T("빨강", "Red", "红色");
-                case PlanetColorPreset.DefaultBlue:
-                case PlanetColorPreset.CoopBlue: return T("파랑", "Blue", "蓝色");
-                case PlanetColorPreset.Orange:
-                case PlanetColorPreset.CoopOrange: return T("주황", "Orange", "橙色");
-                case PlanetColorPreset.LightBlue: return T("하늘색", "Light blue", "浅蓝色");
-                case PlanetColorPreset.Green:
-                case PlanetColorPreset.Grass:
-                case PlanetColorPreset.Jungle:
-                case PlanetColorPreset.Vine:
-                case PlanetColorPreset.CoopGreen: return T("초록", "Green", "绿色");
-                case PlanetColorPreset.Pink:
-                case PlanetColorPreset.PastelPink:
-                case PlanetColorPreset.TransPink:
-                case PlanetColorPreset.CoopPink: return T("분홍", "Pink", "粉色");
-                case PlanetColorPreset.Purple:
-                case PlanetColorPreset.Violet:
-                case PlanetColorPreset.NBPurple:
-                case PlanetColorPreset.CoopPurple: return T("보라", "Purple", "紫色");
-                case PlanetColorPreset.PastelBlue:
-                case PlanetColorPreset.TransBlue:
-                case PlanetColorPreset.CoopCyan:
-                case PlanetColorPreset.Cyan: return T("청록", "Cyan", "青色");
-                case PlanetColorPreset.Aqua:
-                case PlanetColorPreset.Teal: return T("아쿠아", "Aqua", "水绿色");
-                case PlanetColorPreset.Black: return T("검정", "Black", "黑色");
-                case PlanetColorPreset.White: return T("흰색", "White", "白色");
-                case PlanetColorPreset.Gold: return T("금색", "Gold", "金色");
-                case PlanetColorPreset.Rainbow: return T("무지개", "Rainbow", "彩虹");
-                case PlanetColorPreset.Crimson:
-                case PlanetColorPreset.Maroon: return T("진한 빨강", "Crimson", "深红色");
-                case PlanetColorPreset.CoopYellow:
-                case PlanetColorPreset.NBYellow: return T("노랑", "Yellow", "黄色");
-                case PlanetColorPreset.Stone: return T("돌", "Stone", "石色");
-                case PlanetColorPreset.Rust: return T("녹", "Rust", "锈色");
-                case PlanetColorPreset.Metal: return T("금속", "Metal", "金属色");
-                case PlanetColorPreset.Overseer: return T("관리자", "Overseer", "监督者");
-                case PlanetColorPreset.Jester: return T("광대", "Jester", "小丑");
-                case PlanetColorPreset.Custom: return T("커스텀 색", "Custom color", "自定义颜色");
+                case "DefaultRed":
+                case "CoopRed": return T("빨강", "Red", "红色");
+                case "DefaultBlue":
+                case "CoopBlue": return T("파랑", "Blue", "蓝色");
+                case "Orange":
+                case "CoopOrange": return T("주황", "Orange", "橙色");
+                case "LightBlue": return T("하늘색", "Light blue", "浅蓝色");
+                case "Green":
+                case "Grass":
+                case "Jungle":
+                case "Vine":
+                case "CoopGreen": return T("초록", "Green", "绿色");
+                case "Pink":
+                case "PastelPink":
+                case "TransPink":
+                case "CoopPink": return T("분홍", "Pink", "粉色");
+                case "Purple":
+                case "Violet":
+                case "NBPurple":
+                case "CoopPurple": return T("보라", "Purple", "紫色");
+                case "PastelBlue":
+                case "TransBlue":
+                case "CoopCyan":
+                case "Cyan": return T("청록", "Cyan", "青色");
+                case "Aqua":
+                case "Teal": return T("아쿠아", "Aqua", "水绿色");
+                case "Black": return T("검정", "Black", "黑色");
+                case "White": return T("흰색", "White", "白色");
+                case "Gold": return T("금색", "Gold", "金色");
+                case "Rainbow": return T("무지개", "Rainbow", "彩虹");
+                case "Crimson":
+                case "Maroon": return T("진한 빨강", "Crimson", "深红色");
+                case "CoopYellow":
+                case "NBYellow": return T("노랑", "Yellow", "黄色");
+                case "Stone": return T("돌", "Stone", "石色");
+                case "Rust": return T("녹", "Rust", "锈色");
+                case "Metal": return T("금속", "Metal", "金属色");
+                case "Overseer": return T("관리자", "Overseer", "监督者");
+                case "Jester": return T("광대", "Jester", "小丑");
+                case "Custom": return T("커스텀 색", "Custom color", "自定义颜色");
                 default: return T(red ? "빨강" : "파랑", red ? "Red" : "Blue", red ? "红色" : "蓝色");
             }
         }

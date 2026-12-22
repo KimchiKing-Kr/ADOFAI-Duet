@@ -4,7 +4,7 @@
 
 Windows 64비트 Steam판용 비공식 모드입니다. 두 PC에서 각자 게임을 실행합니다. 화면 공유나 상대방의 키보드 제어를 쓰지 않습니다.
 
-[0.7.0 내려받기](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/tag/v0.7.0) · [창작마당과 모드 배포](docs/workshop.md) · [시험 결과](docs/verification.md) · [남은 항목](tasks.md)
+[0.7.0 내려받기](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/tag/v0.7.0) · [창작마당과 모드 배포](docs/workshop.md) · [시험 결과](docs/verification.md) · [남은 항목](tasks.md) · [보안](SECURITY.md)
 
 ## 파일은 하나만 고르세요
 
@@ -79,4 +79,4 @@ dotnet run --project tests
 .\tests\Installer.ps1
 ```
 
-모드 본체는 `src\bin\Release\netstandard2.1\Duet.dll`입니다. 한 폴더 안의 `payload`에 이 파일을, `loader`에 BepInEx 배포본을, `notices`에 라이선스 고지를 두고 `.\setup\Build.cmd -Stage 폴더경로`를 실행하면 모두 들어간 `DuetSetup.exe` 하나가 나옵니다. `.\tests\Installer.ps1`은 가짜 게임 폴더에서 설치와 업데이트, 제거를 시험합니다. 게임이 없는 환경에서도 `dotnet run --project tests`로 통신 규칙을 시험하고 플러그인 전체를 임시 게임 타입으로 컴파일해 볼 수 있습니다. 처음 한 번은 NuGet에서 시험용 라이브러리를 받습니다. 배포하는 DLL에는 들어가지 않습니다.
+배포 파일은 GitHub에서 만듭니다. [릴리스 방법](docs/release.md)을 참고하세요. 모드 본체는 `src\bin\Release\netstandard2.1\Duet.dll`입니다. 한 폴더 안의 `payload`에 이 파일을, `loader`에 BepInEx 배포본을, `notices`에 라이선스 고지를 두고 `.\setup\Build.cmd -Stage 폴더경로`를 실행하면 모두 들어간 `DuetSetup.exe` 하나가 나옵니다. `.\tests\Installer.ps1`은 가짜 게임 폴더에서 설치와 업데이트, 제거를 시험합니다. 게임이 없는 환경에서도 `dotnet run --project tests`로 통신 규칙을 시험하고 플러그인 전체를 임시 게임 타입으로 컴파일해 볼 수 있습니다. 처음 한 번은 NuGet에서 시험용 라이브러리를 받습니다. 배포하는 DLL에는 들어가지 않습니다.

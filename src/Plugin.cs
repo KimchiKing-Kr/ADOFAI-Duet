@@ -21,7 +21,9 @@ namespace Duet
         private long NowFine() => _timer.Elapsed.Ticks / 10;
         private Action<string> _receive;
         private string _message = "";
-        private int _requestedRound, _oldScene, _playScene;
+        private int _requestedRound;
+        // Compared only by equality. default means none.
+        private Scene _oldScene, _playScene;
         private bool _owned, _leaving, _go, _enforcedPause, _killed;
         private bool _previousAuto, _previousOldAuto, _previousNoFail;
         private float _previousPracticeSpeed;
@@ -78,7 +80,7 @@ namespace Duet
             _rooms.Binding.Bind(0);
             _friend = null;
             _confirmKick = _guestReady = false;
-            _adoptScene = 0;
+            _adoptScene = default;
             _approvedSong = _pendingSong = null;
             _pageMode = Page.Home;
             // Allow Steam to flush the reliable departure message before closing the channel.
@@ -128,7 +130,7 @@ namespace Duet
         {
             _owned = _leaving = false;
             _go = false;
-            _playScene = 0;
+            _playScene = default;
             ResetRoundEffects();
             RDC.auto = _previousAuto;
             RDC.useOldAuto = _previousOldAuto;
@@ -170,12 +172,12 @@ namespace Duet
                     Input.GetKeyDown(KeyCode.Escape)) { _pendingSong = null; _open = true; }
                 if (!_leaving && _room != null && _room.Host && (_room.State == Phase.Lost || _room.State == Phase.Won) &&
                     Input.GetKeyDown(KeyCode.R)) Retry(_room, true);
-                if (_leaving && SceneManager.GetActiveScene().handle != _oldScene && ADOBase.controller != null && !ADOBase.controller.gameworld)
+                if (_leaving && SceneManager.GetActiveScene() != _oldScene && ADOBase.controller != null && !ADOBase.controller.gameworld)
                 {
                     RestoreSolo();
                 }
                 // The native pause menu can leave without going through our lobby.
-                if (_owned && !_leaving && _playScene != 0 && SceneManager.GetActiveScene().handle != _playScene &&
+                if (_owned && !_leaving && _playScene != default && SceneManager.GetActiveScene() != _playScene &&
                     ADOBase.controller != null && !ADOBase.controller.gameworld)
                 {
                     RestoreSolo();
@@ -232,8 +234,8 @@ namespace Duet
                 {
                     if (_waitingApproval || AwaitConsent(r)) return;
                     _requestedRound = r.Round;
-                    _oldScene = SceneManager.GetActiveScene().handle;
-                    _playScene = 0;
+                    _oldScene = SceneManager.GetActiveScene();
+                    _playScene = default;
                     ResetRoundEffects();
                     _go = _killed = false;
                     if (!_owned)
@@ -245,16 +247,16 @@ namespace Duet
                         _previousPracticeLength = GCS.practiceLength;
                     }
                     _owned = true;
-                    if (_adoptScene != 0 && _adoptScene == _oldScene && r.Host && Selected() == r.Song)
+                    if (_adoptScene != default && _adoptScene == _oldScene && r.Host && Selected() == r.Song)
                     {
                         _playScene = _oldScene;
-                        _oldScene = -1;
+                        _oldScene = default;
                         _canReady = Now();
                         RDC.auto = RDC.useOldAuto = false;
                         GCS.useNoFail = r.NoFail;
                     }
                     else _songs.Request(r.Song, r.File);
-                    _adoptScene = 0;
+                    _adoptScene = default;
                 }
                 if (!_owned) return;
                 var c = ADOBase.controller;
@@ -262,7 +264,7 @@ namespace Duet
                 {
                     if (ADOBase.loader != null && ADOBase.audioManager != null) _songs.Poll();
                     if (_songs.Failed) { r.Abort(_songs.Status); return; }
-                    int scene = SceneManager.GetActiveScene().handle;
+                    Scene scene = SceneManager.GetActiveScene();
                     if (_songs.Loading || scene == _oldScene || c == null || !c.gameworld || r.Ready) return;
                     if (_playScene != scene) { _playScene = scene; _canReady = Now() + 1100; }
                     if (Now() < _canReady || c.currentState != States.Start || c.isCutscene || c.playerOne?.currFloor == null ||
@@ -286,7 +288,7 @@ namespace Duet
                     _goDeadline = Now() + 12000;
                     return;
                 }
-                if (r.Busy && (_playScene != SceneManager.GetActiveScene().handle || c == null || !c.gameworld))
+                if (r.Busy && (_playScene != SceneManager.GetActiveScene() || c == null || !c.gameworld))
                 {
                     r.Abort("곡을 벗어났어요.");
                     return;
@@ -344,7 +346,7 @@ namespace Duet
             _songs.Cancel();
             if (_leaving) return;
             _leaving = true;
-            _oldScene = SceneManager.GetActiveScene().handle;
+            _oldScene = SceneManager.GetActiveScene();
             Time.timeScale = 1f;
             AudioListener.pause = false;
             GCS.customLevelPaths = null;
