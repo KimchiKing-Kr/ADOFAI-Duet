@@ -163,6 +163,17 @@ namespace Duet
             return !Live || _self.Mine(ADOBase.controller.playerOne);
         }
 
+        // Keep native playback frozen until the shared pause duration has elapsed.
+        [HarmonyPrefix, HarmonyPatch(typeof(scrController), "TogglePauseGame")]
+        private static bool ScheduleResume(scrController __instance, ref bool __result)
+        {
+            if (!Live || _self._enforcedPause || !__instance.paused || !_self._room.Paused || !_self._room.TimedPause)
+                return true;
+            _self._room.Pause(false);
+            __result = true;
+            return false;
+        }
+
         [HarmonyPostfix, HarmonyPatch(typeof(scrController), "TogglePauseGame")]
         private static void Paused(scrController __instance)
         {

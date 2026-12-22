@@ -90,6 +90,7 @@ namespace Duet
         public bool Overloaded { get; private set; }
         public bool FailedRed { get; private set; }
         public bool Paused { get; private set; }
+        public bool TimedPause => _myChart != null && _peerChart != null;
         public bool Active => State == Phase.Playing || State == Phase.Waiting;
         public bool Busy => Active || State == Phase.Loading || State == Phase.Countdown;
         public bool Paired => State != Phase.Pairing && State != Phase.Closed;
@@ -108,7 +109,10 @@ namespace Duet
         private readonly Action<string> _send;
         private readonly Func<long> _clock;
         private readonly string _nonce = Guid.NewGuid().ToString("N");
-        private string _peer, _key, _mine, _theirs;
+        private string _peer, _key, _mine, _theirs, _myChart, _peerChart;
+        private bool ChartsMatch => _mine == _theirs && (!TimedPause || _myChart == _peerChart);
+        private int _pauseId;
+        private long _pausedAt, _pausedMs, _resumeTotal;
         private long _heard, _nextPing, _ping = -1, _offset, _bestTime, _deadline;
         private bool _finished, _otherFinished, _synced;
         private int _best = int.MaxValue;
@@ -133,6 +137,11 @@ namespace Duet
         {
             if (State == Phase.Closed) return;
             long now = _clock();
+            if (State == Phase.Pairing && now - _heard >= 15000)
+            {
+                Close("친구의 응답이 없어요. 방에 다시 들어가 주세요.");
+                return;
+            }
             if (Paired && now - _heard > (State == Phase.Loading ? 60000 : 8000)) { Close("친구와 연결이 끊겼어요."); return; }
             if (now >= _nextPing)
             {
@@ -145,7 +154,7 @@ namespace Duet
                 if (now > _deadline) { Abort("곡 준비 시간이 초과됐어요."); return; }
                 if (Host && _mine != null && _theirs != null && Rtt >= 0 && _synced)
                 {
-                    if (_mine != _theirs) { Abort("두 채보나 게임 설정이 달라요."); return; }
+                    if (!ChartsMatch) { Abort("두 채보나 게임 설정이 달라요."); return; }
                     StartAt = now + Math.Max(Retry && PeerMarks ? 650 : 1800, 4 * Rtt + 500);
                     State = Phase.Countdown;
                     Send("go|" + StartAt);
@@ -156,6 +165,8 @@ namespace Duet
                 if (now - StartAt > 300) { Abort("출발 시각을 놓쳤어요. 다시 시작해 주세요."); return; }
                 State = Phase.Playing;
             }
+            if (Active && Paused && _resumeTotal != 0 && _pausedMs + now - _pausedAt >= _resumeTotal)
+                EndPause(now);
             if (State == Phase.Waiting && !Paused && now > _deadline) Abort("친구의 완주를 확인하지 못했어요.");
         }
 
@@ -229,19 +240,25 @@ namespace Duet
             NoFail = noFail;
             Resume = resume;
             _finished = _otherFinished = _synced = Paused = false;
+            _pauseId = 0;
+            _pausedAt = _pausedMs = _resumeTotal = 0;
             FailedAt = 0;
             Overloaded = false;
-            _mine = _theirs = Error = null;
+            _mine = _theirs = _myChart = _peerChart = Error = null;
             _deadline = _clock() + 150000;
             State = Phase.Loading;
         }
-        public void Loaded(string signature)
+        public void Loaded(string signature, string chart = null)
         {
             if (State != Phase.Loading || Ready) return;
             _mine = signature;
+            _myChart = chart;
             // 0.4.0 peers ignore this capability and only know distinct overlapped beats.
             Send("press-counts");
             Send("visuals");
+            // Reliable ordered delivery makes the extended check available before ready.
+            // Older peers ignore this packet and keep the original signature and pause rules.
+            if (chart != null) Send("timing|" + chart);
             Send("ready|" + signature);
             if (Rtt >= 0) Send("sync");
         }
@@ -338,8 +355,38 @@ namespace Duet
         public void Pause(bool paused)
         {
             if (State != Phase.Playing || paused == Paused) return;
-            Paused = paused;
-            Send(paused ? "pause" : "resume");
+            long now = _clock();
+            if (!TimedPause)
+            {
+                Paused = paused;
+                Send(paused ? "pause" : "resume");
+            }
+            else if (paused)
+            {
+                BeginPause(now);
+                Send("pause|" + _pauseId);
+            }
+            else if (_resumeTotal == 0)
+            {
+                // Stop immediately. Equal cumulative downtime brings the two playheads
+                // back together even when the other player resumes, without seeking audio.
+                _resumeTotal = _pausedMs + now - _pausedAt + Rtt + 150;
+                Send("resume|" + _pauseId + "|" + _resumeTotal);
+            }
+        }
+        private void BeginPause(long now)
+        {
+            _pauseId++;
+            if (!Paused) _pausedAt = now;
+            Paused = true;
+            _resumeTotal = 0;
+        }
+        private void EndPause(long now)
+        {
+            _pausedMs += now - _pausedAt;
+            _resumeTotal = 0;
+            Paused = false;
+            if (State == Phase.Waiting) _deadline = now + 15000;
         }
         public void Abort(string reason)
         {
@@ -443,8 +490,9 @@ namespace Duet
                 if (op == "visuals" && a.Length == 3) PeerMarks = true;
                 if (op == "press-counts" && a.Length == 3) PeerCountsPresses = true;
                 if (op == "sync") _synced = true;
+                if (op == "timing" && a.Length == 4 && a[3].Length > 0 && _theirs == null) _peerChart = a[3];
                 if (op == "ready" && a.Length == 4) _theirs = a[3];
-                if (op == "go" && !Host && Ready && _mine == _theirs && Rtt >= 0 && a.Length == 4 && Number(a[3], out long hostTime))
+                if (op == "go" && !Host && Ready && ChartsMatch && Rtt >= 0 && a.Length == 4 && Number(a[3], out long hostTime))
                 {
                     StartAt = hostTime - _offset;
                     if (StartAt < now - 50 || StartAt > now + 10000) Abort("출발 시간을 맞추지 못했어요.");
@@ -494,7 +542,16 @@ namespace Duet
                 _otherFinished = true;
                 if (_finished) State = Phase.Won;
             }
-            if (op == "pause" || op == "resume")
+            if (op != "pause" && op != "resume") return;
+            if (TimedPause)
+            {
+                if (op == "pause" && a.Length == 4 && Number(a[3], out long id) && id == _pauseId + 1)
+                    BeginPause(now);
+                if (op == "resume" && Paused && a.Length == 5 && Number(a[3], out long resumed) && resumed == _pauseId &&
+                    Number(a[4], out long total) && total > 0 && total <= _pausedMs + now - _pausedAt + 8000)
+                    _resumeTotal = _resumeTotal == 0 ? total : Math.Min(_resumeTotal, total);
+            }
+            else if (a.Length == 3)
             {
                 if (op == "resume" && Paused && State == Phase.Waiting) _deadline = now + 15000;
                 Paused = op == "pause";

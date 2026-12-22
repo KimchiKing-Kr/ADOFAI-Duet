@@ -218,8 +218,11 @@ namespace Duet
             }
             if (_listTask != null && _listTask.IsCompleted)
             {
-                Lobby[] result = _listTask.IsFaulted || _listTask.IsCanceled ? Array.Empty<Lobby>() : _listTask.Result; _listTask = null;
+                // Facepunch also returns null for a successful search with zero matches.
+                var search = _listTask;
+                _listTask = null;
                 if (_listEpoch != _epoch) return;
+                Lobby[] result = search.IsFaulted || search.IsCanceled ? Array.Empty<Lobby>() : search.Result ?? Array.Empty<Lobby>();
                 foreach (Lobby lobby in result)
                     if (lobby.GetData(RoomKey) == RoomValue && lobby.GetData(VersionKey) == Version &&
                         lobby.GetData("duet_public") == "1" && lobby.MemberCount == 1 && lobby.MaxMembers == 2 &&
