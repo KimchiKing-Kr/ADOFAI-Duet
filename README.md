@@ -60,7 +60,7 @@ Windows 64비트 Steam판용 비공식 모드입니다. 두 PC에서 각자 게�
 
 - 파일을 직접 복사했다면 `BepInEx/plugins/Duet.dll`만 지우면 듀엣이 꺼집니다. 로더까지 지우려면 이번에 네 항목을 모두 처음 넣었고 다른 모드나 설정을 추가하지 않았을 때만 위 네 항목을 제거하세요.
 - NeoUMM으로 설치했다면 모드 목록에서 듀엣을 제거하세요.
-- 설치 도구를 썼다면 압축을 풀어 둔 폴더에서 `DuetSetup.exe`의 **제거**를 누르세요. 설치 도구는 직접 복사한 파일을 관리하지 않습니다.
+- 설치 도구를 썼다면 압축을 풀어 둔 폴더에서 `DuetSetup.exe`의 **제거**를 누르세요. 배포본과 내용이 다른 `Duet.dll`은 제거할 때 지우지 않고, 업데이트할 때는 `BepInEx/Duet-Backup`에 보관합니다.
 
 게임 업데이트 후에는 모드나 로더 때문에 게임이 종료될 수 있습니다. 문제가 생기면 모드와 로더를 제거한 상태에서 먼저 확인하세요.
 
@@ -75,7 +75,8 @@ $env:GameDir = 'D:\SteamLibrary\steamapps\common\A Dance of Fire and Ice'
 $env:BepInExDir = 'D:\Duet\loader\BepInEx'
 dotnet build src -c Release
 dotnet run --project tests
-.\setup\Build.cmd
+.\setup\Build.cmd -Stage 'D:\Duet'
+.\tests\Installer.ps1
 ```
 
-모드 본체는 `src\bin\Release\netstandard2.1\Duet.dll`입니다. 설치 도구 옆의 `payload`에 이 파일을, `loader`에 BepInEx 배포본을 둡니다. 게임이 없는 환경에서도 `dotnet run --project tests`로 통신 규칙을 시험하고 플러그인 전체를 임시 게임 타입으로 컴파일해 볼 수 있습니다. 처음 한 번은 NuGet에서 시험용 라이브러리를 받습니다. 배포하는 DLL에는 들어가지 않습니다.
+모드 본체는 `src\bin\Release\netstandard2.1\Duet.dll`입니다. 한 폴더 안의 `payload`에 이 파일을, `loader`에 BepInEx 배포본을, `notices`에 라이선스 고지를 두고 `.\setup\Build.cmd -Stage 폴더경로`를 실행하면 모두 들어간 `DuetSetup.exe` 하나가 나옵니다. `.\tests\Installer.ps1`은 가짜 게임 폴더에서 설치와 업데이트, 제거를 시험합니다. 게임이 없는 환경에서도 `dotnet run --project tests`로 통신 규칙을 시험하고 플러그인 전체를 임시 게임 타입으로 컴파일해 볼 수 있습니다. 처음 한 번은 NuGet에서 시험용 라이브러리를 받습니다. 배포하는 DLL에는 들어가지 않습니다.
