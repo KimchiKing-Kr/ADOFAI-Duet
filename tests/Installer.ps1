@@ -128,6 +128,16 @@ try {
     New-Item -ItemType Directory "$case\.duet-setup-owned" | Out-Null
     $before = Files; Setup '--install' 1; Assert ((Files) -eq $before) 'A failed install changed files'
 
+    # Another program reading the installed plugin blocks its replacement. Both copies must stay where they were.
+    New-Game; Setup '--install'; Put $plugin (Get-FakeDuet '0.6.1'); Copy-Item "$stage\payload\Duet.dll" $copied
+    $old = (Get-FileHash $plugin).Hash
+    $reader = [IO.File]::Open($plugin, 'Open', 'Read', 'Read')
+    try { Setup '--install' 1 } finally { $reader.Dispose() }
+    Assert ((Get-FileHash $plugin).Hash -eq $old) 'A blocked update changed the installed plugin'
+    Assert (Is-Ours $copied) 'A blocked update did not put the hand-copied plugin back'
+    Assert (@(Get-ChildItem "$case\BepInEx\plugins" -Recurse -File).Count -eq 2) 'A blocked update left temporary files'
+    Setup '--install'; State 'Same*'
+
     # An incomplete loader from elsewhere is reported, never filled in
     foreach ($missing in 'winhttp.dll', 'doorstop_config.ini', 'BepInEx\core\BepInEx.Preloader.dll') {
         New-Game; Copy-Item "$stage\loader\*" $case -Recurse -Force; Remove-Item "$case\$missing"
@@ -149,6 +159,6 @@ try {
     Start-Sleep 4
     Assert (!$window.HasExited) 'DuetSetup.exe closed on start'
     Stop-Process -Id $window.Id; $window.WaitForExit()
-    'PASS installer: first install, repeat, removal, shared loader, update, hand-copied update, newer version, conflicts, edited plugins on removal and update, earlier .old, rollback, incomplete loaders, window'
+    'PASS installer: first install, repeat, removal, shared loader, update, hand-copied update, newer version, conflicts, edited plugins on removal and update, earlier .old, rollback, blocked file, incomplete loaders, window'
 }
 finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
