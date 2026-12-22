@@ -6,7 +6,7 @@ internal static class GameCheck
     /// <summary>Lists what the plugin expects and the game does not have. Empty means it fits.</summary>
     internal static List<string> Problems(string pluginFile, string declarationsFile, params string[] folders)
     {
-        var resolver = new DefaultAssemblyResolver();
+        using var resolver = new DefaultAssemblyResolver();
         foreach (string old in resolver.GetSearchDirectories()) resolver.RemoveSearchDirectory(old);
         foreach (string folder in folders) resolver.AddSearchDirectory(folder);
         var problems = new List<string>();
