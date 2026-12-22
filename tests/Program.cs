@@ -13,6 +13,9 @@ sealed class Network
     private readonly List<string> _redOut = [];
     private readonly List<string> _blueOut = [];
     private readonly long _delay;
+    public long ReturnDelay;
+    public bool Legacy;
+    public long RedPaused, BluePaused;
     public long Now;
     public long RedOrigin = 5_000_000, BlueOrigin = 2_000_000;
     public Session Red { get; }
@@ -23,7 +26,7 @@ sealed class Network
     public bool Duplicate { get; set; }
     public Network(long delay = 0, bool create = true)
     {
-        _delay = delay;
+        _delay = ReturnDelay = delay;
         if (!create) return;
         Red = new Session(true, s => Queue(false, s, _redOut), () => Now + RedOrigin);
         Blue = new Session(false, s => Queue(true, s, _blueOut), () => Now + BlueOrigin);
@@ -31,12 +34,15 @@ sealed class Network
     private void Queue(bool toRed, string text, List<string> log)
     {
         log.Add(text);
-        if (Drop) return;
-        _packets.Add(new Packet(Now + _delay, toRed, text));
-        if (Duplicate) _packets.Add(new Packet(Now + _delay, toRed, text));
+        if (Drop || Legacy && text.Contains("|timing|")) return;
+        var packet = new Packet(Now + (toRed ? ReturnDelay : _delay), toRed, text);
+        _packets.Add(packet);
+        if (Duplicate) _packets.Add(packet);
     }
     public void Step(long ms = 10)
     {
+        if (Red.Paused) RedPaused += ms;
+        if (Blue.Paused) BluePaused += ms;
         Now += ms;
         Red.Tick(); Blue.Tick();
         foreach (var p in _packets.Where(p => p.Due <= Now).ToArray())
@@ -62,8 +68,8 @@ static class Tests
         Pair(n);
         n.Red.Offer("b:1-X", speed, practice);
         n.Until(() => n.Blue.State == Phase.Loading);
-        n.Blue.Loaded(blueSignature);
-        n.Red.Loaded(redSignature);
+        n.Blue.Loaded(blueSignature, blueSignature);
+        n.Red.Loaded(redSignature, redSignature);
         try { n.Until(() => n.Red.State == Phase.Countdown && n.Blue.State == Phase.Countdown, 15000); }
         catch { Console.WriteLine($"states {n.Red.State}/{n.Blue.State} RTT {n.Red.Rtt}/{n.Blue.Rtt} ready {n.Red.Ready}/{n.Blue.Ready} status {n.Red.Error}/{n.Blue.Error}"); throw; }
         long host = n.Red.StartAt, guest = n.Blue.StartAt;
@@ -137,6 +143,75 @@ static class Tests
         n.Until(() => !n.Red.Paused);
         n.Blue.Finish();
         n.Until(() => n.Blue.State == Phase.Won && n.Red.State == Phase.Won);
+    }
+    static void FirstContactTimeout()
+    {
+        var n = new Network { Drop = true };
+        for (int i = 0; i < 1499; i++) n.Step();
+        Check.Eq(Phase.Pairing, n.Red.State, "first contact expired early");
+        n.Step(20);
+        Check.Eq(Phase.Closed, n.Red.State, "silent peer left host waiting");
+        Check.Eq(Phase.Closed, n.Blue.State, "silent peer left guest waiting");
+        Check.Is(!string.IsNullOrEmpty(n.Blue.Error), "no retry explanation");
+        int sent = n.RedSent;
+        n.Step(1000);
+        Check.Eq(sent, n.RedSent, "closed connection kept greeting");
+        var slow = new Network { Drop = true };
+        slow.Step(13700); slow.Drop = false; Pair(slow);
+        slow.Step(1500);
+        Check.Is(slow.Red.Paired && slow.Blue.Paired, "old deadline cut off working pair");
+    }
+    static void PauseDurationAcrossPeers()
+    {
+        var n = new Network(170);
+        Start(n);
+        n.ReturnDelay = 50;
+        for (int turn = 0; turn < 6; turn++)
+        {
+            var sender = turn % 2 == 0 ? n.Red : n.Blue;
+            var other = turn % 2 == 0 ? n.Blue : n.Red;
+            sender.Pause(true);
+            Check.Is(sender.Paused, "local pause delayed");
+            n.Until(() => other.Paused);
+            n.Step(180);
+            (turn % 3 == 0 ? other : sender).Pause(false);
+            n.Until(() => !n.Red.Paused && !n.Blue.Paused, 2000);
+            Console.WriteLine($"pause {turn + 1}: {n.RedPaused}/{n.BluePaused} ms");
+            Check.Is(Math.Abs(n.RedPaused - n.BluePaused) <= 10, "pause drift accumulated");
+        }
+    }
+    static void ExtendedChartAndLegacyPeer()
+    {
+        var n = new Network(20); Pair(n);
+        n.Red.Offer("b:1-1", 100, false);
+        n.Until(() => n.Blue.State == Phase.Loading);
+        n.Red.Loaded("same", "hold-2");
+        n.Blue.Loaded("same", "hold-4");
+        n.Until(() => n.Red.State == Phase.Error && n.Blue.State == Phase.Error);
+        Check.Is(n.Red.Error.Contains("채보"), "extended chart mismatch was not explained");
+        var old = new Network(50) { Legacy = true };
+        Start(old);
+        Check.Is(!old.Red.TimedPause && !old.Blue.TimedPause, "old peer negotiated timed pauses");
+        old.Red.Pause(true); old.Until(() => old.Blue.Paused);
+        old.Blue.Pause(false);
+        Check.Is(!old.Blue.Paused, "legacy pause didn't resume immediately");
+        old.Until(() => !old.Red.Paused);
+    }
+    static void PauseRaceAndStaleResume()
+    {
+        var n = new Network(160) { Duplicate = true }; Start(n);
+        n.Red.Pause(true); n.Blue.Pause(true);
+        n.Step(200);
+        n.Red.Pause(false); n.Step(60); n.Blue.Pause(false);
+        Check.Is(n.Red.Paused && n.Blue.Paused, "native playback would resume before agreement");
+        n.Until(() => !n.Red.Paused && !n.Blue.Paused, 2000);
+        Check.Eq(n.RedPaused, n.BluePaused, "simultaneous resumes picked different targets");
+        string old = n.HostPacket("resume");
+        n.Blue.Pause(true); n.Until(() => n.Red.Paused);
+        n.Blue.Receive(old); n.Step(1000);
+        Check.Is(n.Blue.Paused, "stale resume released a newer pause");
+        n.Red.Pause(false); n.Until(() => !n.Red.Paused && !n.Blue.Paused, 2000);
+        Check.Eq(n.RedPaused, n.BluePaused, "cross-player resume changed relative timing");
     }
     static void TimeoutAndDisconnect()
     {
@@ -589,7 +664,7 @@ static class Tests
     }
     public static void Main()
     {
-        var tests = new Action[] { RoomTests.Run, WithdrawReadyDuringOffer, PartnerTurnOverloadIsAttributedAndNoFailCountsIt, LobbyPreviewAndSilentMarks, HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries };
+        var tests = new Action[] { RoomTests.Run, ChartTests.RelativeChartRules, ExtendedChartAndLegacyPeer, PauseRaceAndStaleResume, PauseDurationAcrossPeers, FirstContactTimeout, WithdrawReadyDuringOffer, PartnerTurnOverloadIsAttributedAndNoFailCountsIt, LobbyPreviewAndSilentMarks, HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }

@@ -4,13 +4,13 @@
 
 Windows 64비트 Steam판용 비공식 모드입니다. 두 PC에서 각자 게임을 실행합니다. 화면 공유나 상대방의 키보드 제어를 쓰지 않습니다.
 
-[시험판 내려받기](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/tag/v0.6.0) · [창작마당과 모드 배포](docs/workshop.md) · [시험 결과](docs/verification.md) · [남은 항목](tasks.md)
+[시험판 내려받기](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/tag/v0.6.1) · [창작마당과 모드 배포](docs/workshop.md) · [시험 결과](docs/verification.md) · [남은 항목](tasks.md)
 
 ## 파일은 하나만 고르세요
 
-**지난번에 네 항목을 복사해서 설치했다면** 두 사람 모두 게임을 끄고 [업데이트용 ZIP](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/download/v0.6.0/Duet-BepInEx.zip)을 푸세요. 안의 `BepInEx` 폴더를 게임 실행 파일 옆에 붙여넣고 기존 `Duet.dll` 한 개만 교체하세요. 로더와 설정은 그대로 유지됩니다.
+**지난번에 네 항목을 복사해서 설치했다면** 두 사람 모두 게임을 끄고 [업데이트용 ZIP](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/download/v0.6.1/Duet-BepInEx.zip)을 푸세요. 안의 `BepInEx` 폴더를 게임 실행 파일 옆에 붙여넣고 기존 `Duet.dll` 한 개만 교체하세요. 로더와 설정은 그대로 유지됩니다.
 
-**처음 설치한다면** 게임을 끄고 Steam에서 얼불춤을 우클릭한 뒤 **관리 → 로컬 파일 탐색**을 선택하세요. [Duet-Copy-Windows-x64.zip](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/download/v0.6.0/Duet-Copy-Windows-x64.zip)을 풀고, 폴더 안의 **네 항목**을 전부 선택해 `A Dance of Fire and Ice.exe` 옆에 붙여넣으세요.
+**처음 설치한다면** 게임을 끄고 Steam에서 얼불춤을 우클릭한 뒤 **관리 → 로컬 파일 탐색**을 선택하세요. [Duet-Copy-Windows-x64.zip](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/download/v0.6.1/Duet-Copy-Windows-x64.zip)을 풀고, 폴더 안의 **네 항목**을 전부 선택해 `A Dance of Fire and Ice.exe` 옆에 붙여넣으세요.
 
 `BepInEx` 폴더 · `winhttp.dll` · `doorstop_config.ini` · `.doorstop_version`
 
@@ -18,9 +18,9 @@ Windows 64비트 Steam판용 비공식 모드입니다. 두 PC에서 각자 게�
 
 | 현재 환경 | 받을 파일과 설치 방법 |
 | --- | --- |
-| NeoUMM을 쓰고 있어요 | [Duet-BepInEx.zip](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/download/v0.6.0/Duet-BepInEx.zip)을 받아 압축을 풀지 않고 NeoUMM의 얼불춤 화면에 끌어 놓으세요. |
+| NeoUMM을 쓰고 있어요 | [Duet-BepInEx.zip](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/download/v0.6.1/Duet-BepInEx.zip)을 받아 압축을 풀지 않고 NeoUMM의 얼불춤 화면에 끌어 놓으세요. |
 | BepInEx 5를 쓰고 있어요 | 같은 모드 전용 ZIP 안의 `BepInEx/plugins/Duet.dll`을 게임 폴더의 같은 위치에 넣으세요. |
-| 모드 로더가 없고 설치 도구를 쓰고 싶어요 | [Duet-Windows-x64.zip](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/download/v0.6.0/Duet-Windows-x64.zip)을 풀고 파일을 함께 둔 채 `DuetSetup.exe`를 엽니다. 경로를 확인한 뒤 **설치**를 누릅니다. |
+| 모드 로더가 없고 설치 도구를 쓰고 싶어요 | [Duet-Windows-x64.zip](https://github.com/KimchiKing-Kr/ADOFAI-Duet/releases/download/v0.6.1/Duet-Windows-x64.zip)을 풀고 파일을 함께 둔 채 `DuetSetup.exe`를 엽니다. 경로를 확인한 뒤 **설치**를 누릅니다. |
 
 설치하기 전에 게임을 종료하세요. 설치 도구나 모드 관리자로 설치했다면 같은 도구에서 이전 듀엣을 제거한 다음 업데이트하세요. 로더를 두 개 겹쳐 설치하거나 같은 플러그인을 두 번 넣지 마세요. NeoUMM의 파일 설치는 명령줄에서 실제로 확인했습니다. [배포 방식과 검증 범위](docs/workshop.md)를 참고하세요.
 
@@ -41,6 +41,8 @@ Windows 64비트 Steam판용 비공식 모드입니다. 두 PC에서 각자 게�
 - **실패 방지**를 켜면 게임의 실패 방지를 적용하고 놓친 박자를 따로 셉니다. 게임 자체가 연주를 강제로 끝내는 특수 구간이라면 양쪽에 중단을 알립니다. 실패 방지를 끄면 일반 곡에서 두 사람 모두 밟은 마지막 체크포인트로 돌아갈 수 있습니다. **R**은 그 지점부터, **처음부터**는 첫 타일부터 시작합니다. 구간 연습에서는 지정한 구간을 반복합니다.
 - 두 사람이 모두 도착하면 **듀엣 클리어!**가 뜹니다. 마지막 박자 확인 중에는 음악을 멈추지 않습니다. 연습 구간은 다음 타일로 넘어가지 않게 정지합니다.
 
+방에 들어온 상대가 15초 동안 연결에 응답하지 않으면 안내가 뜹니다. 방을 다시 만들거나 초대를 받아 재접속하세요. 연주 중에는 어느 쪽이든 바로 멈출 수 있어요. 계속하기를 누르면 두 게임에서 멈춘 시간을 맞춘 뒤 재개합니다. 통신 상태에 따라 잠깐 걸릴 수 있어요.
+
 ## 숫자와 소리
 
 - 각자 설정한 오디오 보정은 그대로 씁니다. 상대의 공은 이쪽 게임이 박자에 맞춰 넘깁니다. 상대가 친 판정과 연타 표시는 해당 타일에 회색으로 잠깐 보입니다. 둘 다 완주해야 성공입니다.
@@ -52,7 +54,7 @@ Windows 64비트 Steam판용 비공식 모드입니다. 두 PC에서 각자 게�
 
 두 게임을 한 PC에서 별도로 실행해 시험했습니다. **서로 다른 Steam 계정으로 인터넷을 통해 연결하는 시험은 남아 있습니다.** 우선 일반적인 2행성 곡에서 사용하세요. 특수 채보와 다른 모드의 호환성은 [체크리스트](tasks.md)를 참고하세요.
 
-구버전은 **이전 버전과 연결**에서 양쪽이 서로를 골라 접속하세요. 새 방과 회색 판정 표시, 양쪽에 같은 과부하 규칙을 쓰려면 둘 다 0.6.0으로 맞추세요. 친구가 0.4.0이면 그쪽 입력은 겹친 박자 수만 알 수 있어요. 0.3.0 이하는 지원하지 않습니다. 제거 전에는 게임을 종료하세요.
+0.6.0과는 같은 방에 들어갈 수 있습니다. 0.4.0과 0.5.0은 **이전 버전과 연결**에서 양쪽이 서로를 골라 접속하세요. 일시정지 시간 보정과 홀드 길이·행성 수 비교는 둘 다 0.6.1을 쓸 때 적용됩니다. 친구가 0.4.0이면 그쪽 입력은 겹친 박자 수만 알 수 있어요. 0.3.0 이하는 지원하지 않습니다. 제거 전에는 게임을 종료하세요.
 
 - 파일을 직접 복사했다면 `BepInEx/plugins/Duet.dll`만 지우면 듀엣이 꺼집니다. 로더까지 지우려면 이번에 네 항목을 모두 처음 넣었고 다른 모드나 설정을 추가하지 않았을 때만 위 네 항목을 제거하세요.
 - NeoUMM으로 설치했다면 모드 목록에서 듀엣을 제거하세요.

@@ -71,6 +71,7 @@ namespace Duet
                 case "이 구간에서 실패 방지로 계속할 수 없어요.": return T(message, "Can't continue with No Fail in this section.", "此区间无法使用不失败模式继续。");
                 case "상대 타일 진행이 어긋나 중단했어요.": return T(message, "Stopped because the other player's tile progress diverged.", "双方的地砖进度不一致，已停止。");
 
+                case "친구의 응답이 없어요. 방에 다시 들어가 주세요.": return T(message, "No response from your friend. Please rejoin the room.", "好友未响应，请重新进入房间。");
                 case "친구와 연결이 끊겼어요.": return T(message, "Connection to your friend was lost.", "与好友的连接已断开。");
                 case "곡 준비 시간이 초과됐어요.": return T(message, "Level setup timed out.", "关卡准备超时。");
                 case "두 채보나 게임 설정이 달라요.": return T(message, "The charts or game settings don't match.", "谱面或游戏设置不一致。");

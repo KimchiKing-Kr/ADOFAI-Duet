@@ -6,6 +6,7 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\src\ChartSignature.cs" Link="ChartSignature.cs" />
     <Compile Include="..\src\Session.cs" Link="Session.cs" />
     <Compile Include="..\src\RoomCode.cs" Link="RoomCode.cs" />
     <Compile Include="..\src\Timing.cs" Link="Timing.cs" />

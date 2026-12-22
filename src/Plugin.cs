@@ -8,7 +8,7 @@ using ADOFAI;
 
 namespace Duet
 {
-    [BepInPlugin(Id, "Duet", "0.6.0")]
+    [BepInPlugin(Id, "Duet", "0.6.1")]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         private const string Id = "kr.kimchiking.adofai.duet";
@@ -245,7 +245,7 @@ namespace Duet
                     c.noFail = r.NoFail;
                     // The portal now exists. Music scheduling counts forward from the pivot.
                     if (r.Practice) GCS.practiceLength = r.PracticeLength;
-                    r.Loaded(Signature());
+                    ReportChart(r);
                     _goDeadline = Now() + 12000;
                     return;
                 }
@@ -320,16 +320,13 @@ namespace Duet
         }
 
         // Exclude the machine's absolute audio offset. Compare relative chart timing, topology and rules.
-        private static string Signature()
+        private static void ReportChart(Session room)
         {
-            var floors = ADOBase.lm.listFloors;
-            long hash = 17;
-            foreach (var f in floors)
-            {
-                long t = (long)Math.Round((f.entryTime - floors[0].entryTime) * 10000);
-                hash = unchecked((hash * 31 + t) * 7 + (f.midSpin ? 1 : 0) + (f.auto ? 2 : 0));
-            }
-            return floors.Count + "-" + hash.ToString("x") + "-" + (int)GCS.difficulty + "-" + (int)GCS.hitMarginLimit;
+            var chart = new ChartSignature();
+            foreach (var f in ADOBase.lm.listFloors)
+                chart.Add(f.entryTime, f.midSpin, f.auto, f.holdLength, f.numPlanets);
+            string Signature(bool extended) => chart.Describe((int)GCS.difficulty, (int)GCS.hitMarginLimit, extended);
+            room.Loaded(Signature(false), Signature(true));
         }
         private void Fail()
         {
