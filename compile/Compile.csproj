@@ -32,4 +32,8 @@
   <ItemGroup Condition="'$(BepInExDir)' != ''">
     <Reference Include="$(BepInExDir)\core\BepInEx.dll;$(BepInExDir)\core\0Harmony.dll" Private="false" />
   </ItemGroup>
+  <!-- The tests resolve against exactly what was compiled, wherever NuGet restored it. -->
+  <Target Name="ListReferences" AfterTargets="Build">
+    <WriteLinesToFile File="$(OutDir)references.txt" Lines="@(ReferencePath->'%(FullPath)')" Overwrite="true" />
+  </Target>
 </Project>

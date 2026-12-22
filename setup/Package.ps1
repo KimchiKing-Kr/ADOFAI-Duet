@@ -8,7 +8,10 @@ $version = [regex]::Match((Get-Content -Raw "$root\src\Plugin.cs"), 'BepInPlugin
 if (!$version) { throw 'No version in src\Plugin.cs' }
 if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "Tag $env:GITHUB_REF_NAME does not match version $version" }
 
-if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
+# Never clear a folder given by hand. It may hold something else.
+if ((Test-Path -LiteralPath $Out) -and ((Test-Path -LiteralPath $Out -PathType Leaf) -or (Get-ChildItem -LiteralPath $Out -Force | Select-Object -First 1))) {
+    throw "The output folder is not empty: $Out. Nothing was changed. Empty it or choose another with -Out."
+}
 $stage = Join-Path $Out 'stage'; $files = Join-Path $Out 'release'
 New-Item -ItemType Directory $stage, $files, "$stage\payload" | Out-Null
 $Out = (Resolve-Path $Out).Path

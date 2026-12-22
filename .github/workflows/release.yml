@@ -18,7 +18,11 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet run --project tests
+      # Without this the first restore would rewrite a lock file that does not match, and the rest would accept it.
+      - run: dotnet restore tests --locked-mode
+      - run: dotnet run --project tests --no-restore
+      - run: .\tests\Package.ps1
+        shell: pwsh
       - run: .\setup\Package.ps1
         shell: pwsh
       - run: .\tests\Installer.ps1 -Package artifacts\stage

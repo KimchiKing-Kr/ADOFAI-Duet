@@ -96,10 +96,13 @@ internal static class GameCheck
         return problems.Count == 0 ? 0 : 1;
     }
 
-    internal static string Declarations() => Built("game", "Assembly-CSharp.dll");
+    /// <summary>The Duet.dll made by the build that made this test.</summary>
+    private static string Plugin() => File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "plugin.txt")).Single();
+    private static string[] References() => File.ReadAllLines(Path.Combine(Path.GetDirectoryName(Plugin()), "references.txt"));
+    private static string Declarations() => References().Single(f => Path.GetFileName(f) == "Assembly-CSharp.dll");
+    /// <summary>Unity, Steam, Harmony and .NET as the plugin was compiled with them. The game stand-in is left out.</summary>
+    private static string[] PackageFolders() => References().Where(f => f != Declarations()).Select(Path.GetDirectoryName).Distinct().ToArray();
     private static string DeclarationsText() => File.ReadAllText(Path.Combine(Root(), "compile", "game", "Game.cs"));
-    internal static string Built(string project, string file) =>
-        Directory.GetFiles(Path.Combine(Root(), "compile", project, "bin"), file, SearchOption.AllDirectories).OrderByDescending(File.GetLastWriteTimeUtc).First();
     private static string Root()
     {
         string root = AppContext.BaseDirectory;
@@ -109,7 +112,7 @@ internal static class GameCheck
 
     internal static void FindsDifferences()
     {
-        string plugin = Built("", "Duet.dll"), declarations = Declarations();
+        string plugin = Plugin(), declarations = Declarations();
         string work = Path.Combine(Path.GetTempPath(), "duet-game-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
         try
@@ -122,17 +125,59 @@ internal static class GameCheck
                 game.GetType("FontData").BaseType = game.TypeSystem.Object;
                 game.Write(Path.Combine(work, "Assembly-CSharp.dll"));
             }
-            // Unity and .NET come from the packages the plugin was compiled with. Steam and the loader are left out.
-            string packages = Environment.GetEnvironmentVariable("NUGET_PACKAGES") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
-            string Newest(string package) => Directory.GetDirectories(Path.Combine(packages, package)).OrderBy(d => d, StringComparer.Ordinal).Last();
-            var problems = Problems(plugin, declarations, DeclarationsText(), work, Path.Combine(Newest("unityengine.modules"), "lib", "net45"),
-                Path.Combine(Newest("microsoft.netframework.referenceassemblies.net472"), "build", ".NETFramework", "v4.7.2")).Where(p => !p.StartsWith("assembly missing")).ToArray();
-            Check.Is(problems.Length == 4 && problems.Contains("class or struct differs: FontData") &&
+            var problems = Problems(plugin, declarations, DeclarationsText(), [work, .. PackageFolders()]);
+            Check.Is(problems.Count == 4 && problems.Contains("class or struct differs: FontData") &&
                 problems.Contains("the plugin mistakes a struct for a class or the reverse: FontData") && problems.Contains("enum number differs: States.Fail") &&
                 problems.Contains("missing: System.Boolean scrFloor::midSpin"), "wrong differences: " + string.Join(", ", problems));
             Check.Is(Problems(plugin, declarations, "older declarations", work).Any(p => p.Contains("other game declarations")), "a plugin built with other declarations was accepted");
             Check.Is(Problems(declarations, declarations, DeclarationsText(), work).Any(p => p.Contains("does not say")), "a plugin without declarations was accepted");
         }
         finally { Directory.Delete(work, true); }
+    }
+
+    /// <summary>Runs the built plugin's own method against two games that number the same colours differently.</summary>
+    internal static void ColourNamesIgnoreGameNumbers()
+    {
+        foreach (var numbers in new[] { (blue: 1, orange: 2, red: 30), (blue: 30, orange: 1, red: 2) })
+        {
+            using var stream = new MemoryStream();
+            using (var game = ModuleDefinition.ReadModule(Declarations()))
+            {
+                var preset = game.GetType("PlanetColorPreset");
+                foreach (var old in preset.Fields.Where(f => f.IsStatic).ToArray()) preset.Fields.Remove(old);
+                foreach (var (name, number) in new[] { ("DefaultBlue", numbers.blue), ("Orange", numbers.orange), ("CoopRed", numbers.red) })
+                    preset.Fields.Add(new FieldDefinition(name, FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal, preset) { Constant = number });
+                game.Write(stream);
+            }
+            var context = new System.Runtime.Loader.AssemblyLoadContext("game", true);
+            context.Resolving += (c, name) =>
+            {
+                string file = References().FirstOrDefault(f => Path.GetFileName(f) == name.Name + ".dll");
+                if (file == null || !name.Name.StartsWith("UnityEngine")) return null;
+                // The package's engine calls are empty stand-ins. .NET only loads them as ordinary methods.
+                using var unity = ModuleDefinition.ReadModule(file);
+                foreach (var call in unity.GetTypes().SelectMany(t => t.Methods).Where(m => m.IsInternalCall && m.HasBody)) call.IsInternalCall = false;
+                using var copy = new MemoryStream();
+                unity.Write(copy);
+                copy.Position = 0;
+                return c.LoadFromStream(copy);
+            };
+            stream.Position = 0;
+            var loaded = context.LoadFromStream(stream);
+            using var plugin = File.OpenRead(Plugin());
+            var method = context.LoadFromStream(plugin).GetType("Duet.Plugin").GetMethod("PlanetPresetName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            var language = loaded.GetType("RDString").GetField("language");
+            language.SetValue(null, Enum.Parse(language.FieldType, "Korean"));
+            var wrong = new List<string>();
+            foreach (var (name, expected) in new[] { ("DefaultBlue", "파랑"), ("Orange", "주황"), ("CoopRed", "빨강") })
+                foreach (bool red in new[] { true, false })
+                {
+                    object value = Enum.Parse(loaded.GetType("PlanetColorPreset"), name);
+                    string actual = (string)method.Invoke(null, [value, red]);
+                    if (actual != expected) wrong.Add($"{name}={(int)value} red={red}: expected {expected}, got {actual}");
+                }
+            context.Unload();
+            Check.Is(wrong.Count == 0, "colour names depend on the game's numbers: " + string.Join("; ", wrong));
+        }
     }
 }

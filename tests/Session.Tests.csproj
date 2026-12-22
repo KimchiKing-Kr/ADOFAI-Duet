@@ -18,7 +18,12 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Builds the plugin sources too, so the shared check catches errors outside the tested files. -->
-    <ProjectReference Include="..\compile\Compile.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\compile\Compile.csproj" ReferenceOutputAssembly="false" OutputItemType="BuiltPlugin" SkipGetTargetFrameworkProperties="true" />
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
   </ItemGroup>
+  <!-- Names the plugin of this very build. Another configuration may lie beside it. -->
+  <Target Name="NamePlugin" AfterTargets="Build">
+    <Error Condition="'@(BuiltPlugin->Count())' != '1'" Text="Expected one built plugin: @(BuiltPlugin)" />
+    <WriteLinesToFile File="$(OutDir)plugin.txt" Lines="@(BuiltPlugin->'%(FullPath)')" Overwrite="true" />
+  </Target>
 </Project>
