@@ -110,7 +110,7 @@ namespace Duet
         // Who kept better time, judged to 0.00001 s on each player's own machine.
         private string Verdict(Session r, Score mine, Score partner)
         {
-            if (mine.Count==0 || partner.Count==0) return "";
+            if (!mine.Rated || !partner.Rated) return "";
             string friend=string.IsNullOrEmpty(_friend)?Other:_friend;
             int gap=Math.Abs(mine.AverageError-partner.AverageError);
             string text=r.Verdict==0 ? T("오차가 똑같아요. 둘 다 잘했어요!","Exactly equal. You both nailed it!","误差完全相同，两人都很棒！") :
@@ -160,7 +160,7 @@ namespace Duet
             DrawNativePlanet(new Rect(x-157,288,106,106),red);
             Label(new Rect(x-22,270,259,50),mine?Me:Other,Readable(PlanetTint(red)),23);
             Label(new Rect(x-22,318,262,75),Accuracy(score),Paper,42);
-            if(score.Count>0) Label(new Rect(x-22,384,300,38),T("평균 오차  ","Avg error  ","平均误差  ")+Seconds(score.AverageError),Dim,21);
+            if(score.Rated) Label(new Rect(x-22,384,300,38),T("평균 오차  ","Avg error  ","平均误差  ")+Seconds(score.AverageError),Dim,21);
         }
 
         private string Extras(Score score,bool detailed)

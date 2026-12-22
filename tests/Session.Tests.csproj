@@ -9,6 +9,7 @@
     <Compile Include="..\src\ChartSignature.cs" Link="ChartSignature.cs" />
     <Compile Include="..\src\LevelFile.cs" Link="LevelFile.cs" />
     <Compile Include="..\src\PeerClock.cs" Link="PeerClock.cs" />
+    <Compile Include="..\src\Songs.cs" Link="Songs.cs" />
     <Compile Include="..\src\Session.cs" Link="Session.cs" />
     <Compile Include="..\src\RoomCode.cs" Link="RoomCode.cs" />
     <Compile Include="..\src\Timing.cs" Link="Timing.cs" />

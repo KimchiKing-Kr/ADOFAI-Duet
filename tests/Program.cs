@@ -779,6 +779,23 @@ static class Tests
         old.Until(() => old.Red.State == Phase.Won && old.Blue.State == Phase.Won);
         Check.Is(old.Red.Verdict == 0 && old.Blue.Verdict == 0, "mixed precision split the verdict");
     }
+    static void MissingEveryBeatStillLoses()
+    {
+        var n = new Network(30); Pair(n); Play(n, noFail: true);
+        for (int tile = 1; tile <= 8; tile += 2) { n.Red.Hit(tile, 12, true); n.Blue.Miss(tile + 1); }
+        n.Red.Finish(); n.Blue.Finish();
+        n.Until(() => n.Red.State == Phase.Won && n.Blue.State == Phase.Won);
+        Check.Is(n.Red.Verdict == 1 && n.Blue.Verdict == -1, "missing every beat avoided the loss");
+        Check.Is(n.Red.LocalWins == 1 && n.Blue.RemoteWins == 1 && n.Red.RemoteWins == 0, "win was not counted");
+        foreach (var peer in new[] { n.Red, n.Blue })
+            Check.Is(peer.Ice.Rated && peer.Ice.AverageError == 20000 && peer.Fire.AverageError == 1200, "average error of the missed side");
+
+        // Having no beat at all, as in a one-tile practice, is not a loss.
+        Play(n, "b:1-1", noFail: true);
+        n.Red.Hit(1, 12, true); n.Red.Finish(); n.Blue.Finish();
+        n.Until(() => n.Red.State == Phase.Won && n.Blue.State == Phase.Won);
+        Check.Is(n.Red.Verdict == 0 && n.Red.LocalWins == 1 && !n.Red.Ice.Rated, "a player without a beat was judged");
+    }
     static void StartAgreesDespiteJitter()
     {
         long worst = 0, sum = 0; const int seeds = 200;
@@ -901,7 +918,7 @@ static class Tests
     }
     public static void Main()
     {
-        var tests = new Action[] { RoomTests.Run, ChartTests.RelativeChartRules, ExtendedChartAndLegacyPeer, PauseRaceAndStaleResume, PauseDurationAcrossPeers, FirstContactTimeout, WithdrawReadyDuringOffer, PartnerTurnOverloadIsAttributedAndNoFailCountsIt, LobbyPreviewAndSilentMarks, HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries, ReturnCrossingCheckpointRetry, RetryWaitsForTheEarlierLoss, ChosenChartTravels, TimingVerdict, StartAgreesDespiteJitter, StartAcrossFrameRates, OfficialIds, ScoreStaysCheapAndExact };
+        var tests = new Action[] { RoomTests.Run, ChartTests.RelativeChartRules, ExtendedChartAndLegacyPeer, PauseRaceAndStaleResume, PauseDurationAcrossPeers, FirstContactTimeout, WithdrawReadyDuringOffer, PartnerTurnOverloadIsAttributedAndNoFailCountsIt, LobbyPreviewAndSilentMarks, HandshakeStartAndHighDelay, MismatchStops, HitsDeathsAndJointFinish, LastNoteLossAndSimultaneousLosses, StaleDuplicateMalformed, TimeoutAndDisconnect, LastTilePause, RealDelayLastNoteCapsScoresAndKeepsInFlightSix, ReturnGuardsOldMissAndPauseDoesNotEcho, IncomingHitOnlyChangesScore, HostColorAuthorityAndOffer, ColorSwapRoundsKeepHumanDeaths, PracticeRangeRoundTripsAndRetries, PracticeRangeRejectsInvalidOffersAndLegacyProtocol, NoFailOverlapsAndCheckpointRetry, CheckpointRaceAndLastBeat, EarlierSharedRetryAfterJitter, CountPressesOnce, ExtraPressTotals, SharedPressBoundaries, ReturnCrossingCheckpointRetry, RetryWaitsForTheEarlierLoss, ChosenChartTravels, TimingVerdict, StartAgreesDespiteJitter, StartAcrossFrameRates, OfficialIds, MissingEveryBeatStillLoses, SongTests.WorkshopUpdateIsNotSkipped, ScoreStaysCheapAndExact };
         foreach (var test in tests) { test(); Console.WriteLine("PASS " + test.Method.Name); }
     }
 }

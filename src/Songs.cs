@@ -23,7 +23,7 @@ namespace Duet
         private string _requested, _file;
         // Items opened in this session. The game's list only has subscribed ones, so a shared level
         // would otherwise go back to Steam before every retry.
-        private static readonly Dictionary<ulong, string> Opened = new Dictionary<ulong, string>();
+        private static readonly Dictionary<ulong, Item> Opened = new Dictionary<ulong, Item>();
         private string _localPath;
         private string _failure;
         private bool _loadWhenReady;
@@ -104,9 +104,8 @@ namespace Duet
             if (directory != null)
             {
                 _localPath = FindLevelFile(directory, _file);
-                if (_localPath == null) Fail("창작마당 곡 파일을 찾지 못했습니다.");
-                else Status = "곡을 불러오는 중…";
-                return;
+                if (_localPath != null) { Status = "곡을 불러오는 중…"; return; }
+                if (_file == null) { Fail("창작마당 곡 파일을 찾지 못했습니다."); return; }
             }
             if (!SteamClient.IsValid) { Fail("Steam 창작마당을 사용할 수 없습니다."); return; }
             _lookup = Item.GetAsync(workshopId);
@@ -149,7 +148,7 @@ namespace Duet
                         if (!IsSafeWorkshopDirectory(item.Directory, item.Id)) { Fail("Steam이 안전하지 않은 창작마당 경로를 반환했습니다."); return; }
                         _localPath = FindLevelFile(item.Directory, _file);
                         if (_localPath == null) { Fail("다운로드는 끝났지만 곡 파일을 찾지 못했습니다."); return; }
-                        Opened[item.Id] = item.Directory;
+                        Opened[item.Id] = item;
                     }
                     else { Status = "Steam 창작마당 다운로드를 기다리는 중…"; return; }
                 }
@@ -234,23 +233,31 @@ namespace Duet
             return key[0] == 'w' && ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out ulong value) && value > 0;
         }
 
-        public static bool NeedsDownload(string key)
+        public static bool NeedsDownload(string key, string file = null)
         {
             if (!TryParseKey(key, out bool official, out string id) || official) return false;
-            return FindWorkshopDirectory(ulong.Parse(id, CultureInfo.InvariantCulture)) == null;
+            string directory = FindWorkshopDirectory(ulong.Parse(id, CultureInfo.InvariantCulture));
+            // A chart the host has and we do not means our copy is older.
+            return directory == null || (file != null && FindLevelFile(directory, file) == null);
         }
 
         private static string FindWorkshopDirectory(ulong id)
         {
-            if (Opened.TryGetValue(id, out string opened) && Directory.Exists(opened)) return opened;
+            // Item reads its state from the local Steam client on every call, so an update is noticed.
+            if (SteamClient.IsValid && Opened.TryGetValue(id, out Item opened) && ReadyDirectory(opened, id) is string known) return known;
             if (SteamWorkshop.items == null) return null;
             foreach (var item in SteamWorkshop.items)
             {
-                if ((ulong)item.Id != id || !item.IsInstalled || item.NeedsUpdate || item.IsDownloading || item.IsDownloadPending) continue;
-                string directory = item.Directory;
-                if (IsSafeWorkshopDirectory(directory, id) && Directory.Exists(directory)) return directory;
+                if ((ulong)item.Id == id && ReadyDirectory(item, id) is string directory) return directory;
             }
             return null;
+        }
+
+        private static string ReadyDirectory(Item item, ulong id)
+        {
+            if (!item.IsInstalled || item.NeedsUpdate || item.IsDownloading || item.IsDownloadPending) return null;
+            string directory = item.Directory;
+            return IsSafeWorkshopDirectory(directory, id) && Directory.Exists(directory) ? directory : null;
         }
 
         private static bool TryWorkshopIdFromPath(string path, out ulong id)

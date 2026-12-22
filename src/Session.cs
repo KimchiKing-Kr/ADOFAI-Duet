@@ -19,10 +19,12 @@ namespace Duet
         public long ExtraPresses { get; private set; }
         public int Misses => _missTiles.Count;
         public int Exact, Deaths, Wins;
+        /// <summary>Had at least one beat to play, hit or missed.</summary>
+        public bool Rated => Count + Misses > 0;
         // A dropped beat weighs as much as the widest error that counts.
         private const int WorstError = 200000;
         /// <summary>Mean distance from the beat in units of 0.00001 s. Both peers hold the same integers.</summary>
-        public int AverageError => Count + Misses == 0 ? 0 : Units(_errorSum + (long)WorstError * Misses, Count + Misses);
+        public int AverageError => !Rated ? 0 : Units(_errorSum + (long)WorstError * Misses, Count + Misses);
         /// <summary>Mean signed offset in units of 0.00001 s. Positive is late.</summary>
         public int AverageOffset => Count == 0 ? 0 : Units(_offsetSum, Count);
         private static int Units(long microseconds, int count) =>
@@ -106,7 +108,7 @@ namespace Duet
         public bool CleanDuet => State == Phase.Won && Resume == 0 && Fire.Count > 0 && Ice.Count > 0 &&
             Fire.Overlaps == 0 && Ice.Overlaps == 0 && Fire.Misses == 0 && Ice.Misses == 0;
         /// <summary>1 when the local player kept better time, -1 for the partner, 0 for an exact tie.</summary>
-        public int Verdict => State != Phase.Won || _local.Count == 0 || _remote.Count == 0 ? 0 :
+        public int Verdict => State != Phase.Won || !_local.Rated || !_remote.Rated ? 0 :
             Math.Sign(_remote.AverageError - _local.AverageError);
         public int LocalWins => _local.Wins;
         public int RemoteWins => _remote.Wins;

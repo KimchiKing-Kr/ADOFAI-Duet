@@ -136,7 +136,7 @@ namespace Duet
             if (!_rooms.Active || r.Host) return false;
             // A Steam readiness update can lag one offer. Return to the room without loading.
             if (!_rooms.Ready) { r.Return(); return true; }
-            if (_rooms.RequiresApproval && _approvedSong != r.Song && Songs.NeedsDownload(r.Song))
+            if (_rooms.RequiresApproval && _approvedSong != r.Song && Songs.NeedsDownload(r.Song, r.File))
             {
                 _waitingApproval = _open = true;
                 return true;
