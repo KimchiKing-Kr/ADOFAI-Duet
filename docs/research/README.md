@@ -1,4 +1,11 @@
-# Research record · 2026-12-21
+# Research record
+
+## 2026-12-23
+
+- [Valve lobby membership updates](https://partner.steamgames.com/doc/api/ISteamMatchmaking#LobbyChatUpdate_t) and [Facepunch leave events](https://wiki.facepunch.com/steamworks/SteamMatchmaking.OnLobbyMemberLeave). A departing user can still be disconnecting. Retain the leave and subsequent join for the same member until polling resumes.
+- [NIST on two-way time transfer](https://nvlpubs.nist.gov/nistpubs/jres/125/jres.125.008.pdf#page=15) and [RFC 5905 §8](https://www.rfc-editor.org/rfc/rfc5905.html#section-8). Short queues can be filtered, but a fixed path asymmetry is inseparable from a clock difference using the two peers' measurements alone. Preserve local calibration.
+
+## 2026-12-21
 
 - [7th Beat Games modding guidance](https://7thbeat.notion.site/57853a82d408455d9f8aae5a8d7a50ad) and [publisher IP policy](https://7thbeat.notion.site/ip-policy-kr). Use a separate PC add-on, require original installations, isolate progress and never package game content.
 - [ADOFAI Multiplayer](https://github.com/dotCore-off/adofai-multiplayer) and [ADOFAI Online](https://github.com/CopperFrame/adofai-online). Compared online rooms, level launch and spectator replay against the requirement for one joint run. A delayed spectator timeline cannot drive the next local note. The installed game's public API and a live 1-1 trial established the landing planet, input and judgement hooks.

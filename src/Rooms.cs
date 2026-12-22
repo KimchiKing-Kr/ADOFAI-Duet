@@ -55,6 +55,7 @@ namespace Duet
         public bool IsPublic => Active && _lobby.Value.GetData("duet_public") == "1";
         public bool RequiresApproval => Active && !IsHost && (IsPublic || !_lobby.Value.Owner.IsFriend);
         public string RoomCode => Active ? Duet.RoomCode.Format((ulong)_lobby.Value.Id) : "";
+        public readonly PeerBinding Binding = new PeerBinding();
         // The lobby screen asks several times per frame. Read the member list from Steam once.
         private int _peerFrame = -1;
         private Friend? _peer;
@@ -96,6 +97,9 @@ namespace Duet
         {
             SteamFriends.OnGameLobbyJoinRequested += OnJoinRequested;
             SteamMatchmaking.OnChatMessage += OnChatMessage;
+            SteamMatchmaking.OnLobbyMemberLeave += OnMemberLeft;
+            SteamMatchmaking.OnLobbyMemberDisconnected += OnMemberLeft;
+            SteamMatchmaking.OnLobbyMemberJoined += OnMemberJoined;
             string[] args = Environment.GetCommandLineArgs();
             for (int i = 0; i + 1 < args.Length; i++)
                 if (string.Equals(args[i], "+connect_lobby", StringComparison.OrdinalIgnoreCase) && Duet.RoomCode.TryParse(args[i + 1], out ulong id))
@@ -105,6 +109,19 @@ namespace Duet
         private void OnJoinRequested(Lobby lobby, SteamId friend)
         {
             if (!Active && !Busy) _requestedCode = Duet.RoomCode.Format((ulong)lobby.Id);
+        }
+        // Keep the change until PollRooms can act. Leaving a level can span many callbacks.
+        private void OnMemberLeft(Lobby lobby, Friend member)
+        {
+            if (!Active || lobby.Id != _lobby.Value.Id) return;
+            _peerFrame = -1;
+            Binding.Left((ulong)member.Id);
+        }
+        private void OnMemberJoined(Lobby lobby, Friend member)
+        {
+            if (!Active || lobby.Id != _lobby.Value.Id) return;
+            _peerFrame = -1;
+            Binding.Joined((ulong)member.Id);
         }
         private void OnChatMessage(Lobby lobby, Friend sender, string message)
         {
@@ -254,6 +271,9 @@ namespace Duet
             if (_disposed) return; _disposed = true;
             SteamFriends.OnGameLobbyJoinRequested -= OnJoinRequested;
             SteamMatchmaking.OnChatMessage -= OnChatMessage;
+            SteamMatchmaking.OnLobbyMemberLeave -= OnMemberLeft;
+            SteamMatchmaking.OnLobbyMemberDisconnected -= OnMemberLeft;
+            SteamMatchmaking.OnLobbyMemberJoined -= OnMemberJoined;
             Leave();
         }
     }

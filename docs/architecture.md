@@ -2,7 +2,7 @@
 
 PeerClock works in microseconds over a ten-second window. It takes the quickest trip out and the quickest trip back separately, because each packet also waits for a frame and that wait differs per direction. `c`/`d` carry microseconds. Older peers only answer `p`/`q` in milliseconds. During the countdown the plugin also reads the link between frames and the guest keeps refining the start until 100 ms before it.
 
-A start or resume is not left to the next frame. HoldForEdge spins for at most 1.25 frames (40 ms) and acts at the agreed microsecond. What remains is one-way asymmetry of the network, plus whatever the game and the audio device do after the call. The plugin does not touch the game's audio clock. Local judgement never depends on the peer clock.
+A start or resume is not left to the next frame. HoldForEdge spins for at most 1.25 frames (40 ms) and acts at the agreed microsecond. What remains is one-way asymmetry of the network, plus whatever the game and the audio device do after the call. The plugin does not touch the game's audio clock. A persistent difference between the two minimum path delays biases the estimated offset by half that difference. The timestamps alone cannot distinguish it from a different clock offset. Local judgement never depends on the peer clock.
 
 After a loss the host holds a retry until the guest answers a ping sent after that loss. The channel is ordered, so an earlier guest loss has arrived by then and both sides agree on the failed tile, the tally and the checkpoint. A guest that already returned to the lobby refuses a checkpoint retry by adopting its round and answering `lobby`. A host's `lobby` with a newer round also moves the guest to that round.
 
@@ -10,7 +10,7 @@ If a Workshop item has several charts and the host opened one other than the def
 
 The timing verdict compares mean absolute error from the hit reports both peers hold. A gap under 1 ms is a draw, because frame-quantised input, keyboards and chance move an average by about that much. The screen shows 0.1 ms. Peers that announce `precise` append microseconds to `hit`. With an older peer both sides keep whole milliseconds. Running sums avoid walking the hit list, so no result message is needed. Wins belong to people and last for the connection.
 
-When the partner's session closes, the host drops only the pair and keeps the Steam lobby. It does not redial the same member until the roster changes. The guest leaves the lobby.
+When the partner's session closes, the host drops only the pair and keeps the Steam lobby. PeerBinding waits for a different roster or a leave/disconnect followed by a join for the bound Steam ID in this lobby. It keeps the transition across level exits and consumes it once, even if the roster never showed the vacant seat. A stale member listing or duplicate join alone cannot trigger a redial. The guest leaves the lobby.
 
 The first connection expires after 15 seconds without a completed handshake. Normalize a successful zero-lobby result to an empty list. Each 0.6.1 peer sends an additional timing description (including hold lengths and planet counts) before the original ready message on the ordered channel. Only pairs that both supplied the extra description use the new comparison and pause messages. Reset those capabilities and pause counters on each offer.
 

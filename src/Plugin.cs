@@ -75,7 +75,7 @@ namespace Duet
         {
             _rooms.Leave();
             _inRoom = _showOptions = _waitingApproval = false;
-            _boundPeer = 0;
+            _rooms.Binding.Bind(0);
             _friend = null;
             _confirmKick = _guestReady = false;
             _adoptScene = 0;
@@ -116,7 +116,7 @@ namespace Duet
         }
 
         // Losing the partner must not close the host's room. Steam may list them a little longer than
-        // the connection lives, so keep _boundPeer until the roster changes and do not redial.
+        // the connection lives, so wait for a roster change or a confirmed leave and rejoin.
         private void DropPeer(string reason)
         {
             if (_rooms.Active && _rooms.IsHost) EndPair();
