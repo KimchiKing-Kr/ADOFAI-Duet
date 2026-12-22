@@ -75,7 +75,8 @@ $env:GameDir = 'D:\SteamLibrary\steamapps\common\A Dance of Fire and Ice'
 $env:BepInExDir = 'D:\Duet\loader\BepInEx'
 dotnet build src -c Release
 dotnet run --project tests
-.\setup\Build.cmd
+.\setup\Build.cmd -Stage 'D:\Duet'
+.\tests\Installer.ps1
 ```
 
-모드 본체는 `src\bin\Release\netstandard2.1\Duet.dll`입니다. 설치 도구 옆의 `payload`에 이 파일을, `loader`에 BepInEx 배포본을 둡니다. 게임이 없는 환경에서도 `dotnet run --project tests`로 통신 규칙을 시험하고 플러그인 전체를 임시 게임 타입으로 컴파일해 볼 수 있습니다. 처음 한 번은 NuGet에서 시험용 라이브러리를 받습니다. 배포하는 DLL에는 들어가지 않습니다.
+모드 본체는 `src\bin\Release\netstandard2.1\Duet.dll`입니다. 한 폴더 안의 `payload`에 이 파일을, `loader`에 BepInEx 배포본을, `notices`에 라이선스 고지를 두고 `.\setup\Build.cmd -Stage 폴더경로`를 실행하면 모두 들어간 `DuetSetup.exe` 하나가 나옵니다. `.\tests\Installer.ps1`은 가짜 게임 폴더에서 설치와 업데이트, 제거를 시험합니다. 게임이 없는 환경에서도 `dotnet run --project tests`로 통신 규칙을 시험하고 플러그인 전체를 임시 게임 타입으로 컴파일해 볼 수 있습니다. 처음 한 번은 NuGet에서 시험용 라이브러리를 받습니다. 배포하는 DLL에는 들어가지 않습니다.
