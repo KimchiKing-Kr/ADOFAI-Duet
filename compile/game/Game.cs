@@ -5,14 +5,14 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Enum numbers are compiled into the plugin. A wrong one builds fine and misbehaves in play.
+// Enum numbers and struct or class are compiled into the plugin. A wrong one builds fine and breaks in play.
 public enum States { Start = 1, Countdown = 2, PlayerControl = 4, Fail = 5, Fail2 = 6 }
 public enum Portal { EndOfLevel = 1 }
 public enum WipeDirection { StartsFromRight = 1 }
 public enum Difficulty { }
 public enum HitMarginLimit { }
 public enum HitMargin { TooEarly, VeryEarly, EarlyPerfect, PerfectMinus, XPerfect, PerfectPlus, LatePerfect, VeryLate, TooLate, Multipress, FailMiss, FailOverload, Auto, OverPress, FailedFloor = 15 }
-public enum PlanetColorPreset { DefaultRed, CoopRed, DefaultBlue, CoopBlue, Orange, CoopOrange, LightBlue, Green, Grass, Jungle, Vine, CoopGreen, Pink, PastelPink, TransPink, CoopPink, Purple, Violet, NBPurple, CoopPurple, PastelBlue, TransBlue, CoopCyan, Cyan, Aqua, Teal, Black, White, Gold, Rainbow, Crimson, Maroon, CoopYellow, NBYellow, Stone, Rust, Metal, Overseer, Jester, Custom }
+public enum PlanetColorPreset { }
 public struct AnyKeyCode { }
 
 public static class GCNS { public static string sceneLevelSelect => null; }
@@ -102,12 +102,12 @@ public static class scrMisc { public static HitMargin GetHitMarginInSec(Difficul
 public static class RDInput { public static int mainPressCount => 0; }
 public static class RDUtils { public static bool CheckDLCLevelPlayable(string id) => true; }
 public static class WorldData { public static string[] allWorlds => null; }
-public class FontData { public Font font; }
+public struct FontData { public Font font; }
 public static class RDString
 {
     public static SystemLanguage language;
     public static bool initialized;
-    public static FontData GetFontDataForLanguage(SystemLanguage language) => null;
+    public static FontData GetFontDataForLanguage(SystemLanguage language) => default;
     public static string GetWithCheck(string key, out bool exists, Dictionary<string, object> parameters = null) { exists = false; return null; }
 }
 // The plugin looks these up by name and checks their parameters while the game runs.

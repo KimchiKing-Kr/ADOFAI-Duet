@@ -17,6 +17,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\src\*.cs" />
+    <!-- Lets the installed game check see which declarations a Duet.dll was built with. -->
+    <EmbeddedResource Include="game\Game.cs" LogicalName="game-declarations" />
     <ProjectReference Include="game\Assembly-CSharp.csproj" Private="false" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" IncludeAssets="compile" />
