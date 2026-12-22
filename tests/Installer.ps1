@@ -41,6 +41,9 @@ try {
     }
     function State([string]$Expected) { Setup '--state'; Assert ($said.Trim() -like $Expected) "State is '$said', expected '$Expected'" }
     function Files { @(Get-ChildItem -LiteralPath $case -Recurse -File -Force | ForEach-Object { $_.FullName + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join "`n" }
+    function Backups { @(Get-ChildItem "$case\BepInEx\Duet-Backup" -File -ErrorAction SilentlyContinue | ForEach-Object { [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::GetEncoding(28591)) }) -join '|' }
+    # The version stays readable, so only the hash gives the edit away.
+    function Edit([string]$Path) { [IO.File]::AppendAllText($Path, 'EDIT', [Text.Encoding]::ASCII); $script:edited = (Get-FileHash $Path).Hash }
     function Is-Ours([string]$Path) { (Test-Path $Path) -and (Get-FileHash $Path).Hash -eq $ours }
 
     # First install and full removal
@@ -76,6 +79,7 @@ try {
     Put $copied (Get-FakeDuet '0.6.1')
     State 'Older 0.6.1'; Setup '--install'; State 'Same*'
     Assert ((Is-Ours $plugin) -and !(Test-Path $copied) -and !(Test-Path "$copied.old")) 'Hand-copied plugin was not replaced'
+    Assert ((Backups) -eq (Get-FakeDuet '0.6.1')) 'A hand-copied plugin of unknown origin was not backed up'
     Setup '--uninstall'
     Assert (!(Test-Path $plugin) -and (Test-Path "$case\winhttp.dll")) 'Uninstall must leave a loader it did not add'
 
@@ -90,11 +94,30 @@ try {
     New-Game; Setup '--install'; Put $plugin 'edited after install'; Setup '--uninstall'
     Assert ((Get-Content $plugin) -eq 'edited after install' -and (Test-Path "$case\winhttp.dll")) 'Changed plugin was not protected'
 
+    New-Game; Setup '--install'; Edit $plugin; State 'Older*'; Setup '--uninstall'
+    Assert ((Test-Path $plugin) -and (Get-FileHash $plugin).Hash -eq $edited) 'Removal deleted an edited installed plugin'
+    New-Game; Copy-Item "$stage\loader\*" $case -Recurse -Force; Put $copied ''; Copy-Item "$stage\payload\Duet.dll" $copied -Force
+    Edit $copied; Setup '--uninstall'
+    Assert ((Test-Path $copied) -and (Get-FileHash $copied).Hash -eq $edited) 'Removal deleted an edited hand-copied plugin'
+    # An unedited hand copy is a known file and goes
+    Copy-Item "$stage\payload\Duet.dll" $copied -Force; Setup '--uninstall'
+    Assert (!(Test-Path $copied)) 'Removal kept an unedited hand-copied plugin'
+    # Updating replaces an edited plugin but keeps a copy of it
+    foreach ($where in 'Duet\Duet.dll', 'Duet.dll') {
+        New-Game; Setup '--install'
+        if ($where -eq 'Duet.dll') { Move-Item $plugin $copied }
+        Edit "$case\BepInEx\plugins\$where"; Setup '--install'; State 'Same*'
+        $backup = @(Get-ChildItem "$case\BepInEx\Duet-Backup" -File)
+        Assert ((Is-Ours $plugin) -and !(Test-Path $copied) -and $backup.Count -eq 1 -and (Get-FileHash $backup[0].FullName).Hash -eq $edited) "Update lost an edited $where"
+        Setup '--uninstall'
+        Assert (!(Test-Path $plugin) -and !(Test-Path "$case\winhttp.dll") -and (Test-Path $backup[0].FullName)) "Removal after updating an edited $where went wrong"
+    }
+
     # Open the shipped program once, to catch a window that cannot start
     $window = Start-Process "$work\DuetSetup.exe" -PassThru
     Start-Sleep 4
     Assert (!$window.HasExited) 'DuetSetup.exe closed on start'
     Stop-Process -Id $window.Id; $window.WaitForExit()
-    'PASS installer: first install, repeat, removal, shared loader, update, hand-copied update, newer version, conflicts, edited plugin, window'
+    'PASS installer: first install, repeat, removal, shared loader, update, hand-copied update, newer version, conflicts, edited plugins on removal and update, window'
 }
 finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }

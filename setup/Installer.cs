@@ -27,6 +27,19 @@ namespace DuetSetup
             "core/MonoMod.Utils.dll", "core/MonoMod.Utils.xml"
         };
 
+        // SHA-256 of every released Duet.dll. Add the last release here when making a new one.
+        // A missing entry is safe: that file is kept instead of deleted.
+        private static readonly string[] ReleasedPlugins = {
+            "74791B05540D88FBEBA476207028C3F6ABD80210C76DD699E05965D08799B8EF", // 0.1.0
+            "7E789BF2C3B6AED09C1C4A966035896557DE2E8C545C1E35A2AC0F29F0E25D46", // 0.2.0
+            "63B9001DD1792A74D434A46F01C3712BA084210E59A5153BD37A97D81DCF0021", // 0.3.0
+            "416556B13F3C4681D2F1B213AC73784BA600326D14C336E4EA4881DE14834C4B", // 0.4.0
+            "AA84F446AF8F600BB1CAB84FF9D93E22B578651F89C9AF8D19A9791C8C7CAE6D", // 0.5.0
+            "91D6751272CAD530D07262995464160B34BB15C3DB8FE110E699E9A26A164440", // 0.6.0
+            "23B18004335BC836F6E7156F5E9F2F60EF9EE02E473861F78C6E1BD16464D79B", // 0.6.1
+            "C617698954A6D2193DFE0287DDDC77DA4D25E765852A888B04B6033ADDE0B5B6"  // 0.7.0
+        };
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -54,7 +67,7 @@ namespace DuetSetup
                     Console.WriteLine(Uninstall(gameRoot));
                     Console.WriteLine("PASS: installed and removed only unchanged fixture files");
                 }
-                else if (operation == "--install") { Install(gameRoot); Console.WriteLine("PASS: fixture installed"); }
+                else if (operation == "--install") { Console.WriteLine("PASS: fixture installed " + Install(gameRoot)); }
                 else if (operation == "--show") { Application.EnableVisualStyles(); Application.Run(new MainForm(gameRoot)); }
                 else if (operation == "--state") { Version version; Found found = Inspect(gameRoot, out version); Console.WriteLine(found + " " + version); }
                 else if (operation == "--uninstall") { Console.WriteLine(Uninstall(gameRoot)); }
@@ -102,6 +115,20 @@ namespace DuetSetup
         }
         private static Version InstalledVersion(string path) { return File.Exists(path) ? DuetVersion(File.ReadAllBytes(path)) : null; }
 
+        /// <summary>True only for a file this tool installed or a release shipped. A readable version proves nothing: an edited file keeps it.</summary>
+        private static bool IsReplaceable(string path, List<string> owned)
+        {
+            string hash = Hash(path);
+            return owned.Contains(PluginPrefix + hash) || hash == Hash(Bundled(PluginSource)) || Array.IndexOf(ReleasedPlugins, hash) >= 0;
+        }
+
+        // Outside plugins, so the loader never starts it. The hash in the name keeps different edits apart.
+        private static void BackUp(string root, string path)
+        {
+            byte[] content = File.ReadAllBytes(path);
+            Write(Combine(root, "BepInEx/Duet-Backup", "Duet-" + Hash(content).Substring(0, 16) + ".dll"), content);
+        }
+
         internal enum Found { NoGame, None, Older, Same, Newer }
 
         /// <summary>What is installed now. Changes nothing.</summary>
@@ -130,7 +157,7 @@ namespace DuetSetup
             return root;
         }
 
-        private static void Install(string input)
+        private static string Install(string input)
         {
             string root = ValidateGame(input);
             if (IsGameRunning(root)) throw new InvalidOperationException("게임이 실행 중입니다. 게임을 종료한 뒤 다시 눌러 주세요.");
@@ -180,6 +207,9 @@ namespace DuetSetup
 
             // Two copies must never load together. A set-aside copy does not end in .dll, so BepInEx skips it.
             string aside = copied + ".old";
+            bool backedUp = false;
+            foreach (string path in new[] { plugin, copied, aside })
+                if (File.Exists(path) && !IsReplaceable(path, owned)) { BackUp(root, path); backedUp = true; }
             if (File.Exists(copied))
             {
                 if (File.Exists(aside)) File.Delete(aside);
@@ -202,6 +232,7 @@ namespace DuetSetup
                 throw;
             }
             if (File.Exists(aside)) File.Delete(aside);
+            return backedUp ? "배포본과 다른 이전 파일은 BepInEx\\Duet-Backup에 두었습니다." : "";
         }
 
         private static string Uninstall(string input)
@@ -213,14 +244,16 @@ namespace DuetSetup
             List<string> remaining = new List<string>();
             List<string> notices = new List<string>();
             string pluginToken = owned.Find(IsPluginToken);
+            bool kept = false;
             foreach (string path in new[] { ToolPlugin(root), CopiedPlugin(root) })
             {
                 if (!File.Exists(path)) continue;
-                if (pluginToken == PluginPrefix + Hash(path) || InstalledVersion(path) != null) File.Delete(path);
+                if (IsReplaceable(path, owned)) File.Delete(path);
                 else
                 {
                     if (pluginToken != null && !remaining.Contains(pluginToken)) remaining.Add(pluginToken);
-                    notices.Add("내용이 바뀐 Duet.dll은 보존했습니다.");
+                    kept = true;
+                    notices.Add("배포본과 내용이 다른 파일은 남겨 두었습니다.\r\n" + path.Substring(root.Length).TrimStart('\\', '/'));
                 }
             }
             RemoveIfEmpty(Path.GetDirectoryName(ToolPlugin(root)));
@@ -232,7 +265,7 @@ namespace DuetSetup
             if (keepLoader)
             {
                 remaining.AddRange(owned.FindAll(IsLoaderToken));
-                if (otherPlugins) notices.Add("다른 플러그인이 있어 BepInEx 로더를 보존했습니다.");
+                if (otherPlugins && !kept) notices.Add("다른 플러그인이 있어 BepInEx 로더를 보존했습니다.");
                 if (changedLoader) notices.Add("내용이 바뀐 로더 파일이 있어 BepInEx 로더를 보존했습니다.");
             }
             else if (!hasLoaderTokens)
@@ -261,7 +294,7 @@ namespace DuetSetup
                 if (File.Exists(ownership)) File.Delete(ownership);
             }
             else SaveOwnership(ownership, remaining);
-            notices.Insert(0, remaining.Exists(IsPluginToken) ? "듀엣을 모두 제거하지는 못했습니다." : "듀엣을 제거했습니다.");
+            notices.Insert(0, kept ? "듀엣을 모두 제거하지는 못했습니다." : "듀엣을 제거했습니다.");
             return String.Join("\r\n", notices.ToArray());
         }
 
@@ -427,7 +460,7 @@ namespace DuetSetup
                 ClientSize = new Size(460, 262);
                 FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
                 BackColor = Color.White;
-                status.SetBounds(24, 20, 412, 66); status.TextAlign = ContentAlignment.MiddleCenter;
+                status.SetBounds(24, 6, 412, 84); status.TextAlign = ContentAlignment.MiddleCenter;
                 main.SetBounds(80, 94, 300, 60); main.Font = new Font(Font.FontFamily, 15F, FontStyle.Bold);
                 folder.SetBounds(24, 168, 412, 40); folder.ForeColor = Color.DimGray; folder.TextAlign = ContentAlignment.MiddleCenter; folder.AutoEllipsis = true;
                 browse.Text = "게임 폴더 바꾸기"; browse.SetBounds(24, 222, 200, 24);
@@ -469,7 +502,7 @@ namespace DuetSetup
                 if (found == Found.NoGame) Browse();
                 else if (found == Found.Same || found == Found.Newer)
                     RunAction(delegate { using (Process.Start(PlayUrl)) { } Close(); return null; });
-                else RunAction(delegate { Install(game); return "준비됐어요!\r\n곡 선택 화면에서 F8을 누르세요."; });
+                else RunAction(delegate { return ("준비됐어요!\r\n곡 선택 화면에서 F8을 누르세요.\r\n" + Install(game)).TrimEnd(); });
             }
 
             private void Browse()
