@@ -13,4 +13,8 @@
     <Compile Include="..\src\RoomCode.cs" Link="RoomCode.cs" />
     <Compile Include="..\src\Timing.cs" Link="Timing.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Builds the plugin sources too, so the shared check catches errors outside the tested files. -->
+    <ProjectReference Include="..\compile\Compile.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
 </Project>

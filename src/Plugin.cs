@@ -18,6 +18,8 @@ namespace Duet
         private readonly Songs _songs = new Songs();
         private Session _room;
         private long Now() => _timer.ElapsedMilliseconds;
+        private long NowFine() => _timer.Elapsed.Ticks / 10;
+        private Action<string> _receive;
         private string _message = "";
         private int _requestedRound, _oldScene, _playScene;
         private bool _owned, _leaving, _go, _enforcedPause, _killed;
@@ -64,7 +66,8 @@ namespace Duet
             _message = "";
             _requestedRound = 0;
             _last = Phase.Pairing;
-            _room = new Session(_host, _link.Send, Now);
+            _room = new Session(_host, _link.Send, Now, NowFine) { PartnerMark = ReceivePartnerMark };
+            _receive = _room.Receive;
             _lastActivity = Now();
         }
 
@@ -87,6 +90,29 @@ namespace Duet
             _songs.Cancel();
             _open = true;
             if (_owned) LeaveLevel();
+        }
+
+        // A start or resume that waits for the next frame lands up to a whole frame late, and by a
+        // different amount on each PC. Spend the last part of this frame waiting for the exact moment.
+        private static void HoldForEdge(Session r)
+        {
+            long limit = (long)(Mathf.Clamp(Time.unscaledDeltaTime * 1.25f, .004f, .04f) * 1000000f);
+            if (r.UntilEdge > limit) return;
+            while (r.UntilEdge > 0) System.Threading.Thread.SpinWait(20);
+        }
+
+        // Packets normally wait for the next frame, which hides the true trip time. While the shared
+        // countdown stands still, keep reading for part of each frame so the clocks can be matched.
+        private void Listen(Session r)
+        {
+            if (!r.Syncing || !_link.Available) return;
+            long until = NowFine() + (long)(Mathf.Clamp(Time.unscaledDeltaTime * .6f, 0f, .012f) * 1000000f);
+            while (r.Syncing && NowFine() < until)
+            {
+                System.Threading.Thread.SpinWait(50);
+                _link.Poll(_receive);
+                r.Tick();
+            }
         }
 
         // Losing the partner must not close the host's room. Steam may list them a little longer than
@@ -128,6 +154,9 @@ namespace Duet
 
         private void Update()
         {
+            // The layout pass only serves the menu. Skip it while playing.
+            bool menu = _open || _room == null;
+            if (useGUILayout != menu) useGUILayout = menu;
             try
             {
                 if (_closeAt > 0 && Now() >= _closeAt)
@@ -156,14 +185,15 @@ namespace Duet
                 }
                 if (_room == null) return;
                 var r = _room;
-                if (r.PartnerMark == null) r.PartnerMark = ReceivePartnerMark;
                 if (_link.SendFailed)
                 {
                     DropPeer("Steam에서 메시지를 보낼 수 없어 연결을 종료했어요.");
                     return;
                 }
-                if (_link.Available) _link.Poll(r.Receive);
+                if (_link.Available) _link.Poll(_receive);
+                if (r.Paused) HoldForEdge(r);
                 r.Tick();
+                Listen(r);
                 if (r.State == Phase.Closed)
                 {
                     DropPeer(r.Error ?? "연결을 종료했어요.");

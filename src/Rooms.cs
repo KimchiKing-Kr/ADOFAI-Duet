@@ -55,10 +55,26 @@ namespace Duet
         public bool IsPublic => Active && _lobby.Value.GetData("duet_public") == "1";
         public bool RequiresApproval => Active && !IsHost && (IsPublic || !_lobby.Value.Owner.IsFriend);
         public string RoomCode => Active ? Duet.RoomCode.Format((ulong)_lobby.Value.Id) : "";
-        public ulong PeerId => Active ? _lobby.Value.Members.Where(m => (ulong)m.Id != (ulong)SteamClient.SteamId && !_removed.Contains((ulong)m.Id)).Select(m => (ulong)m.Id).FirstOrDefault() : 0;
-        public string PeerName => PeerId == 0 ? "" : _lobby.Value.Members.Where(m => (ulong)m.Id == PeerId).Select(m => m.Name).FirstOrDefault() ?? "";
+        // The lobby screen asks several times per frame. Read the member list from Steam once.
+        private int _peerFrame = -1;
+        private Friend? _peer;
+        private Friend? Peer
+        {
+            get
+            {
+                if (!Active) return null;
+                if (_peerFrame == UnityEngine.Time.frameCount) return _peer;
+                _peerFrame = UnityEngine.Time.frameCount;
+                _peer = null;
+                foreach (Friend m in _lobby.Value.Members)
+                    if ((ulong)m.Id != (ulong)SteamClient.SteamId && !_removed.Contains((ulong)m.Id)) { _peer = m; break; }
+                return _peer;
+            }
+        }
+        public ulong PeerId => Peer is Friend m ? (ulong)m.Id : 0;
+        public string PeerName => Peer is Friend m ? m.Name ?? "" : "";
         public bool Ready => _ready;
-        public bool PeerReady => Active && PeerId != 0 && _lobby.Value.GetMemberData(_lobby.Value.Members.First(m => (ulong)m.Id == PeerId), ReadyKey) == "1";
+        public bool PeerReady => Peer is Friend m && _lobby.Value.GetMemberData(m, ReadyKey) == "1";
         public bool ShowRequested => !string.IsNullOrEmpty(_requestedCode);
         public string RequestedCode => _requestedCode ?? "";
         public bool WasKicked => _wasKicked;
@@ -138,6 +154,7 @@ namespace Duet
         private void Exit(bool replacing)
         {
             _epoch++;
+            _peerFrame = -1;
             if (!replacing) _removed.Clear();
             _requestedCode = null;
             if (!Active) return;
@@ -155,6 +172,7 @@ namespace Duet
         {
             Lobby lobby = _lobby.Value;
             _removed.Add(id);
+            _peerFrame = -1;
             _kickedPeer = id;
             _kickRoomPublic = IsPublic;
             _kickDeadline = UnityEngine.Time.realtimeSinceStartup + 2f;
@@ -204,7 +222,7 @@ namespace Duet
                 bool configured = _createPublic ? lobby.SetPublic() : lobby.SetFriendsOnly();
                 configured &= lobby.SetJoinable(true) && lobby.SetData(RoomKey, RoomValue) && lobby.SetData(VersionKey, Version) && lobby.SetData("duet_public", _createPublic ? "1" : "0") && lobby.SetData("duet_host", ((ulong)SteamClient.SteamId).ToString(System.Globalization.CultureInfo.InvariantCulture)) && lobby.SetData("duet_host_name", SteamClient.Name ?? "Steam 사용자");
                 if (!configured) { lobby.Leave(); Status = "방 설정에 실패했습니다."; return; }
-                _lobby = lobby; _originalOwner = (ulong)lobby.Owner.Id; _ready = false; Status = "방이 준비되었습니다.";
+                _lobby = lobby; _peerFrame = -1; _originalOwner = (ulong)lobby.Owner.Id; _ready = false; Status = "방이 준비되었습니다.";
             }
             if (_joinTask != null && _joinTask.IsCompleted)
             {
@@ -214,7 +232,7 @@ namespace Duet
                 Lobby lobby = result.Value;
                 if (lobby.GetData(RoomKey) != RoomValue || lobby.GetData(VersionKey) != Version || lobby.MaxMembers != 2 || lobby.MemberCount < 1 || lobby.MemberCount > 2 || (ulong)lobby.Owner.Id == 0 || lobby.GetData("duet_host") != ((ulong)lobby.Owner.Id).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 { lobby.Leave(); Status = "지원하지 않는 방입니다."; return; }
-                _lobby = lobby; _originalOwner = (ulong)lobby.Owner.Id; _ready = false; Status = "방에 참가했습니다.";
+                _lobby = lobby; _peerFrame = -1; _originalOwner = (ulong)lobby.Owner.Id; _ready = false; Status = "방에 참가했습니다.";
             }
             if (_listTask != null && _listTask.IsCompleted)
             {

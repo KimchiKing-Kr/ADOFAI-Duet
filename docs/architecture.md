@@ -1,12 +1,14 @@
 # Integration boundaries
 
-PeerClock keeps the round trips of the last 30 seconds and maps the partner's clock with the quickest one. A slow reply cannot replace a better sample, and start and resume leads outrun the slowest of the last eight. One-way asymmetry of the best sample and each game's frame boundary remain. Judgement never depends on either.
+PeerClock works in microseconds over a ten-second window. It takes the quickest trip out and the quickest trip back separately, because each packet also waits for a frame and that wait differs per direction. `c`/`d` carry microseconds. Older peers only answer `p`/`q` in milliseconds. During the countdown the plugin also reads the link between frames and the guest keeps refining the start until 100 ms before it.
+
+A start or resume is not left to the next frame. HoldForEdge spins for at most 1.25 frames (40 ms) and acts at the agreed microsecond. What remains is one-way asymmetry of the network, plus whatever the game and the audio device do after the call. The plugin does not touch the game's audio clock. Local judgement never depends on the peer clock.
 
 After a loss the host holds a retry until the guest answers a ping sent after that loss. The channel is ordered, so an earlier guest loss has arrived by then and both sides agree on the failed tile, the tally and the checkpoint. A guest that already returned to the lobby refuses a checkpoint retry by adopting its round and answering `lobby`. A host's `lobby` with a newer round also moves the guest to that round.
 
 If a Workshop item has several charts and the host opened one other than the default, `file|<mark>` precedes the offer. The mark is a hash of the file name and is only matched against files already in the item's folder.
 
-The timing verdict compares mean absolute error in whole milliseconds from the hit reports both peers hold, so no result message is needed. Wins belong to people and last for the connection.
+The timing verdict compares mean absolute error in units of 0.00001 s from the hit reports both peers hold. Peers that announce `precise` append microseconds to `hit`. With an older peer both sides keep whole milliseconds. Running sums avoid walking the hit list, so no result message is needed. Wins belong to people and last for the connection.
 
 When the partner's session closes, the host drops only the pair and keeps the Steam lobby. It does not redial the same member until the roster changes. The guest leaves the lobby.
 
@@ -29,3 +31,5 @@ Rooms polls asynchronous Steam lobby tasks on the Unity thread, validates the ow
 New peers announce visuals before ready. It enables per-note grades, excess-press marks, overload attribution and a shorter retry lead-in. PartnerMarks draws temporary gray labels against projected tiles. Native local judgement remains the source of truth. Each new confirmed press calls OnDamage once. On overload, retain the failing press count on that tile. No-fail counts a missed tile once. Older peers receive only their existing packet shapes.
 
 The setup tool owns only its own manifest tokens. Other plugins and modified files survive removal. Keep probes and all original game binaries outside this repository.
+
+While playing, OnGUI skips the layout pass, text is measured once per string, planets are read once per frame and the Steam roster once per second. `compile/` builds every plugin source against public packages and hand-written game types. It catches our own errors, not a changed game API.

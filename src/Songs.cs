@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using ADOFAI;
 using ADOFAI.SteamIntegration;
@@ -37,6 +36,16 @@ namespace Duet
 
         /// <summary>Returns b:<official scene ID> or w:<Workshop ID>; menu and unsupported custom maps return null.</summary>
         public string Current()
+        {
+            // Screens ask for this several times per frame.
+            if (_currentFrame == Time.frameCount) return _current;
+            _currentFrame = Time.frameCount;
+            return _current = Find();
+        }
+        private int _currentFrame = -1;
+        private string _current;
+
+        private static string Find()
         {
             string internalName = GCS.internalLevelName;
             if (IsOfficialId(internalName)) return "b:" + internalName;
@@ -171,6 +180,7 @@ namespace Duet
         {
             bool official = key.StartsWith("b:", StringComparison.Ordinal);
             string id = key.Substring(2);
+            _currentFrame = -1;
             GCS.practiceMode = false;
             GCS.checkpointNum = 0;
             GCS.savedCheckpointNum = 0;
@@ -212,8 +222,7 @@ namespace Duet
             return id.EndsWith("-X", StringComparison.Ordinal);
         }
 
-        private static bool IsOfficialId(string id) => !string.IsNullOrEmpty(id)
-            && Regex.IsMatch(id, @"^[A-Za-z0-9]+-[A-Za-z0-9]+$");
+        private static bool IsOfficialId(string id) => LevelFile.IsOfficialId(id);
 
         private static bool TryParseKey(string key, out bool official, out string id)
         {

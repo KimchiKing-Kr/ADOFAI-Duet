@@ -59,14 +59,26 @@ namespace Duet
         private static string Accuracy(Score score) => score.Count==0 ? "—" :
             (100d*score.Exact/score.Count).ToString("0.#")+"%";
 
+        // Build the corner numbers again only when they change.
+        private struct CornerText { public int Tally, Count, Exact; public string Tallied, Percent; }
+        private CornerText _mineText, _partnerText;
+        private static void Refresh(ref CornerText text, Score score, int tally)
+        {
+            if (text.Tallied == null || text.Tally != tally) text.Tallied = tally.ToString();
+            if (text.Percent == null || text.Count != score.Count || text.Exact != score.Exact) text.Percent = Accuracy(score);
+            text.Tally = tally; text.Count = score.Count; text.Exact = score.Exact;
+        }
+
         private void Corner(float edge,float bottom,bool mine,bool red,Score score)
         {
             float dir=mine?1:-1;
             float x=edge+dir*68;
             DrawNativePlanet(new Rect(edge+dir*10-172,bottom-162,344,344),red);
             Centered(bottom-108,mine?Me:Other,Paper,19,x,119);
-            Centered(bottom-66,(_room.NoFail?score.Misses:score.Deaths).ToString(),Paper,41,x,120);
-            Centered(bottom-23,Accuracy(score),Paper,20,x,125);
+            ref CornerText text = ref (mine ? ref _mineText : ref _partnerText);
+            Refresh(ref text,score,_room.NoFail?score.Misses:score.Deaths);
+            Centered(bottom-66,text.Tallied,Paper,41,x,120);
+            Centered(bottom-23,text.Percent,Paper,20,x,125);
         }
 
         private static void Retry(Session r, bool checkpoint)
@@ -93,15 +105,15 @@ namespace Duet
                 T(who+" "+percent+"에서 실패!",mine?"I missed at "+percent+"!":"Partner missed at "+percent+"!",who+"在 "+percent+" 失误了！");
         }
 
-        private static string Seconds(int ms) => (ms/1000d).ToString("0.000",System.Globalization.CultureInfo.InvariantCulture)+T("초","s","秒");
+        private static string Seconds(int units) => (units/100000m).ToString("0.00000",System.Globalization.CultureInfo.InvariantCulture)+T("초","s","秒");
 
-        // Who kept better time, judged to 0.001 s on each player's own machine.
+        // Who kept better time, judged to 0.00001 s on each player's own machine.
         private string Verdict(Session r, Score mine, Score partner)
         {
             if (mine.Count==0 || partner.Count==0) return "";
             string friend=string.IsNullOrEmpty(_friend)?Other:_friend;
             int gap=Math.Abs(mine.AverageError-partner.AverageError);
-            string text=r.Verdict==0 ? T("0.001초까지 똑같아요. 둘 다 잘했어요!","Equal to 0.001s. You both nailed it!","精确到 0.001 秒完全相同，两人都很棒！") :
+            string text=r.Verdict==0 ? T("오차가 똑같아요. 둘 다 잘했어요!","Exactly equal. You both nailed it!","误差完全相同，两人都很棒！") :
                 r.Verdict>0 ? T("내가 "+Seconds(gap)+" 더 정확했어요. 내가 잘했어요!","I was "+Seconds(gap)+" tighter. I win!","我更准 "+Seconds(gap)+"，我赢了！") :
                 T(friend+" 쪽이 "+Seconds(gap)+" 더 정확했어요. 상대가 잘했어요!",friend+" was "+Seconds(gap)+" tighter and wins!",friend+" 更准 "+Seconds(gap)+"，搭档赢了！");
             return r.LocalWins+r.RemoteWins==0 ? text : text+"     "+r.LocalWins+" : "+r.RemoteWins;

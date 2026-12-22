@@ -17,6 +17,20 @@ namespace Duet
             return hash.ToString("x8", CultureInfo.InvariantCulture);
         }
 
+        /// <summary>One dash between two runs of ASCII letters or digits, such as 1-X.</summary>
+        public static bool IsOfficialId(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            int dash = -1;
+            for (int i = 0; i < id.Length; i++)
+            {
+                char c = id[i];
+                if (c == '-' && dash < 0) { dash = i; continue; }
+                if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9')) return false;
+            }
+            return dash > 0 && dash < id.Length - 1;
+        }
+
         public static bool ValidMark(string mark)
         {
             if (mark == null || mark.Length != 8) return false;

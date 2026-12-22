@@ -102,7 +102,13 @@ namespace Duet
                 __state = true;
                 return true;
             }
-            __result = Owned && _self._room?.State == Phase.Playing && !_self._go;
+            var r = _self._room;
+            if (Owned && r?.State == Phase.Countdown)
+            {
+                HoldForEdge(r);
+                if (r.UntilEdge <= 0) r.Tick();
+            }
+            __result = Owned && r?.State == Phase.Playing && !_self._go;
             if (__result) _self._go = true;
             return false;
         }
@@ -154,7 +160,7 @@ namespace Duet
             double ms = (planet.cachedAngle - planet.targetExitAngle) * (orbit.isCW ? 1 : -1) / rate;
             if (double.IsNaN(ms) || Math.Abs(ms) > 10000) return;
             bool exact = hit == HitMargin.XPerfect || hit == HitMargin.PerfectMinus || hit == HitMargin.PerfectPlus;
-            _self._room.Judge(p.currFloor.seqID + 1, (int)Math.Round(ms), exact, WireGrade(hit));
+            _self._room.JudgeFine(p.currFloor.seqID + 1, (long)Math.Round(ms * 1000), exact, WireGrade(hit));
         }
 
         [HarmonyPrefix, HarmonyPatch(typeof(scrHitTextManager), "ShowHitText")]

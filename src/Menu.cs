@@ -78,6 +78,9 @@ namespace Duet
             _orb.Apply(false, true);
         }
 
+        private readonly Dictionary<(string, int, float), int> _fitted = new Dictionary<(string, int, float), int>();
+        private readonly GUIContent _measure = new GUIContent();
+
         private void Label(Rect r, string value, Color color, int size = 20, TextAnchor align = TextAnchor.MiddleLeft, bool shadow = true)
         {
             if (string.IsNullOrEmpty(value)) return;
@@ -86,8 +89,17 @@ namespace Duet
             _type.fontSize = FontSize(size);
             if (value.Length >= 3 && r.width > 0)
             {
-                float need = _type.CalcSize(new GUIContent(value)).x;
-                if (need > r.width) _type.fontSize = Math.Max(14, Mathf.FloorToInt(_type.fontSize * r.width / need));
+                // Measuring text costs more than drawing it, and most labels repeat every frame.
+                var key = (value, size, r.width);
+                if (!_fitted.TryGetValue(key, out int fitted))
+                {
+                    if (_fitted.Count >= 512) _fitted.Clear();
+                    _measure.text = value;
+                    float need = _type.CalcSize(_measure).x;
+                    fitted = need > r.width ? Math.Max(14, Mathf.FloorToInt(_type.fontSize * r.width / need)) : _type.fontSize;
+                    _fitted[key] = fitted;
+                }
+                _type.fontSize = fitted;
             }
             _type.alignment = align;
             _type.normal.textColor = color;
@@ -186,12 +198,18 @@ namespace Duet
                 _field = new GUIStyle(GUI.skin.textField) { richText=false, alignment=TextAnchor.MiddleLeft, padding=new RectOffset(12,8,2,2) };
                 _field.normal.textColor = _field.focused.textColor = Paper;
             }
-            if (!RDString.initialized) _font = GUI.skin.font;
+            if (!RDString.initialized)
+            {
+                if (_font != GUI.skin.font) _fitted.Clear();
+                _font = GUI.skin.font;
+            }
             else if (_font == null || _fontLanguage != RDString.language || _font == GUI.skin.font)
             {
                 _fontLanguage = RDString.language;
                 _font = RDString.GetFontDataForLanguage(_fontLanguage).font ?? GUI.skin.font;
                 _planetNames.Clear();
+                _redFrame = _blueFrame = -1;
+                _fitted.Clear();
             }
             _field.font = _font;
             _field.fontSize = FontSize(23);

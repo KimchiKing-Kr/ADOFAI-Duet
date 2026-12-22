@@ -51,7 +51,8 @@ namespace Duet
                 _message = _chat = "";
             }
             if (_leaving || Now() < _nextRoster) return;
-            _nextRoster = Now() + 150;
+            // Departures reach us over the link first. Leave Steam's roster alone during a song.
+            _nextRoster = Now() + (_room != null && _room.Active ? 1000 : 150);
             ulong peer = _rooms.PeerId;
             if (_boundPeer != peer)
             {

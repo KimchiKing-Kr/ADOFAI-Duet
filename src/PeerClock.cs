@@ -1,40 +1,55 @@
 using System;
-using System.Collections.Generic;
 
 namespace Duet
 {
     /// <summary>
-    /// Maps the partner's clock onto ours. The quickest recent round trip has the least room
-    /// for a one-sided delay, so one slow reply must never replace a better measurement.
+    /// Maps the partner's clock onto ours, in microseconds. Each packet waits for a frame before it is
+    /// read, and that wait differs per direction. The quickest trip out and the quickest trip back are
+    /// therefore picked separately, from different replies if need be. The window is short enough for
+    /// two PC clocks not to drift apart noticeably inside it.
     /// </summary>
     internal sealed class PeerClock
     {
-        private const long Window = 30000;
-        private readonly List<(long at, int rtt, long offset)> _samples = new List<(long, int, long)>();
+        private const long Window = 10000000;
+        // A ring that never allocates while a song is playing.
+        private readonly (long at, long rtt, long ahead, long back)[] _samples = new (long, long, long, long)[256];
+        private int _count, _last = -1;
 
-        public int Rtt => _samples.Count == 0 ? -1 : _samples[_samples.Count - 1].rtt;
+        /// <summary>Latest round trip in milliseconds, or -1 before the first reply.</summary>
+        public int Rtt => _count == 0 ? -1 : (int)(_samples[_last].rtt / 1000);
         public long Offset { get; private set; }
 
         public void Add(long sent, long remote, long received)
         {
-            int rtt = (int)Math.Max(0, received - sent);
-            _samples.RemoveAll(s => received - s.at > Window);
-            _samples.Add((received, rtt, remote - sent - rtt / 2));
-            var best = _samples[0];
-            foreach (var s in _samples)
-                if (s.rtt <= best.rtt) best = s;
-            Offset = best.offset;
+            long rtt = Math.Max(0, received - sent);
+            _last = (_last + 1) % _samples.Length;
+            _count = Math.Min(_count + 1, _samples.Length);
+            _samples[_last] = (received, rtt, remote - sent, received - remote);
+            long ahead = long.MaxValue, back = long.MaxValue;
+            for (int i = 0; i < _count; i++)
+            {
+                var s = _samples[(_last - i + _samples.Length) % _samples.Length];
+                if (received - s.at > Window) break;
+                ahead = Math.Min(ahead, s.ahead);
+                back = Math.Min(back, s.back);
+            }
+            // Trip times cancel when the quickest ones are equal. What is left is the clock difference.
+            Offset = (ahead - back) / 2;
         }
 
-        /// <summary>The slowest of the last few replies. Scheduled messages must outrun it.</summary>
+        /// <summary>The slowest recent reply, in milliseconds. Scheduled messages must outrun it.</summary>
         public int Slowest
         {
             get
             {
-                int worst = Rtt;
-                for (int i = Math.Max(0, _samples.Count - 8); i < _samples.Count; i++)
-                    worst = Math.Max(worst, _samples[i].rtt);
-                return worst;
+                long worst = 0;
+                for (int i = 0; i < _count; i++)
+                {
+                    var s = _samples[(_last - i + _samples.Length) % _samples.Length];
+                    if (_samples[_last].at - s.at > Window) break;
+                    worst = Math.Max(worst, s.rtt);
+                }
+                return (int)((worst + 999) / 1000);
             }
         }
     }

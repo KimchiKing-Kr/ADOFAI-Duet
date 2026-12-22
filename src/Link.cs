@@ -9,7 +9,7 @@ namespace Duet
     internal sealed class Link : IDisposable
     {
         private const int Channel = 7;
-        private readonly byte[] _buffer = new byte[1024];
+        private readonly byte[] _buffer = new byte[1024], _out = new byte[1024];
         private ulong _selected;
         public bool Available => SteamClient.IsValid;
         public bool SendFailed { get; private set; }
@@ -41,8 +41,8 @@ namespace Duet
         public void Send(string message)
         {
             if (_selected == 0 || !Available) return;
-            byte[] data = Encoding.UTF8.GetBytes(message);
-            if (!SteamNetworking.SendP2PPacket((SteamId)_selected, data, data.Length, Channel, P2PSend.Reliable))
+            int length = Encoding.UTF8.GetBytes(message, 0, message.Length, _out, 0);
+            if (!SteamNetworking.SendP2PPacket((SteamId)_selected, _out, length, Channel, P2PSend.Reliable))
                 SendFailed = true;
         }
 
