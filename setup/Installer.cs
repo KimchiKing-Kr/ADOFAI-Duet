@@ -69,7 +69,7 @@ namespace DuetSetup
                 }
                 else if (operation == "--install") { Console.WriteLine("PASS: fixture installed " + Install(gameRoot)); }
                 else if (operation == "--show") { Application.EnableVisualStyles(); Application.Run(new MainForm(gameRoot)); }
-                else if (operation == "--state") { Version version; Found found = Inspect(gameRoot, out version); Console.WriteLine(found + " " + version); }
+                else if (operation == "--state") { Version version; string problem; Found found = Inspect(gameRoot, out version, out problem); Console.WriteLine(found + " " + version); }
                 else if (operation == "--uninstall") { Console.WriteLine(Uninstall(gameRoot)); }
                 else throw new InvalidOperationException("시험 작업을 알 수 없습니다.");
                 return 0;
@@ -129,23 +129,59 @@ namespace DuetSetup
             Write(Combine(root, "BepInEx/Duet-Backup", "Duet-" + Hash(content).Substring(0, 16) + ".dll"), content);
         }
 
-        internal enum Found { NoGame, None, Older, Same, Newer }
+        internal enum Found { NoGame, Blocked, None, Older, Same, Newer }
 
-        /// <summary>What is installed now. Changes nothing.</summary>
-        private static Found Inspect(string input, out Version version)
+        // Without these BepInEx 5 does not start. Other versions may lack some of the remaining files.
+        private static readonly string[] LoaderNeeds = {
+            "winhttp.dll", "doorstop_config.ini", "BepInEx/core/BepInEx.dll", "BepInEx/core/BepInEx.Preloader.dll", "BepInEx/core/0Harmony.dll"
+        };
+
+        /// <summary>Why this tool cannot give the game a working loader, or null. It never repairs a loader it did not install.</summary>
+        private static string LoaderProblem(string root, List<string> owned)
         {
-            version = null;
+            if (HasLoaderOwnership(owned)) return null;
+            if (!File.Exists(Combine(root, "BepInEx/core/BepInEx.dll")))
+            {
+                // BepInEx leaves logs, caches and config after removal. Those are fine.
+                string core = Combine(root, "BepInEx/core");
+                bool foreign = (Directory.Exists(core) && Directory.GetFiles(core).Length != 0) || HasOtherPlugins(root);
+                foreach (string name in LoaderFiles) foreign |= File.Exists(Path.Combine(root, name));
+                return foreign ? "다른 모드 로더가 있어 설치할 수 없습니다.\r\n아무 파일도 바꾸지 않았습니다.\r\nNeoUMM을 쓴다면 Duet-BepInEx.zip을 NeoUMM에 끌어 놓으세요." : null;
+            }
+            foreach (string name in LoaderNeeds)
+                if (!File.Exists(Combine(root, name)))
+                    return "BepInEx에 빠진 파일이 있습니다: " + name + "\r\nBepInEx를 설치한 방법으로 다시 설치해 주세요.\r\n아무 파일도 바꾸지 않았습니다.";
+            return null;
+        }
+
+        private static bool LoaderComplete(string root, List<string> owned)
+        {
+            if (!HasLoaderOwnership(owned)) return File.Exists(Combine(root, "BepInEx/core/BepInEx.dll")) && LoaderProblem(root, owned) == null;
+            // Installing again restores every one of these.
+            foreach (string name in LoaderFiles) if (!File.Exists(Path.Combine(root, name))) return false;
+            foreach (string name in BepInExFiles) if (!File.Exists(Combine(root, "BepInEx", name))) return false;
+            return true;
+        }
+
+        /// <summary>What is installed now. Changes nothing. Install stops for the same loader problem that is reported here.</summary>
+        private static Found Inspect(string input, out Version version, out string problem)
+        {
+            version = null; problem = null;
             string root;
             try { root = ValidateGame(input); } catch { return Found.NoGame; }
             string tool = ToolPlugin(root), copied = CopiedPlugin(root);
             Version first = InstalledVersion(tool), second = InstalledVersion(copied);
             version = first == null || (second != null && second > first) ? second : first;
+            List<string> owned;
+            try { owned = ReadOwnership(Path.Combine(root, OwnershipFile)); }
+            catch (InvalidOperationException ex) { problem = ex.Message; return Found.Blocked; }
+            problem = LoaderProblem(root, owned);
+            if (problem != null) return Found.Blocked;
             if (version == null) return Found.None;
             Version ours = DuetVersion(Bundled(PluginSource));
             if (version > ours) return Found.Newer;
-            bool loads = File.Exists(Path.Combine(root, "winhttp.dll")) && File.Exists(Combine(root, "BepInEx/core/BepInEx.dll"));
             bool single = File.Exists(tool) != File.Exists(copied);
-            return loads && single && IsSame(File.Exists(tool) ? tool : copied, PluginSource) ? Found.Same : Found.Older;
+            return LoaderComplete(root, owned) && single && IsSame(File.Exists(tool) ? tool : copied, PluginSource) ? Found.Same : Found.Older;
         }
 
         private static string ValidateGame(string input)
@@ -161,7 +197,7 @@ namespace DuetSetup
         {
             string root = ValidateGame(input);
             if (IsGameRunning(root)) throw new InvalidOperationException("게임이 실행 중입니다. 게임을 종료한 뒤 다시 눌러 주세요.");
-            string bepinex = Path.Combine(root, "BepInEx"), core = Path.Combine(bepinex, "core");
+            string bepinex = Path.Combine(root, "BepInEx");
             string plugin = ToolPlugin(root), copied = CopiedPlugin(root);
             string ownership = Path.Combine(root, OwnershipFile);
             List<string> owned = ReadOwnership(ownership);
@@ -178,16 +214,9 @@ namespace DuetSetup
                 if (version == null) throw new InvalidOperationException("듀엣이 아닌 Duet.dll이 있어 설치를 중단했습니다. 아무 파일도 바꾸지 않았습니다.\r\n" + path);
                 if (version > ours) throw new InvalidOperationException("이 설치 도구보다 최신 버전이 이미 설치되어 있습니다. (" + version + ")");
             }
-            bool hasBepInEx = File.Exists(Path.Combine(core, "BepInEx.dll"));
-            bool ownsLoader = HasLoaderOwnership(owned);
-            bool addLoader = !hasBepInEx || ownsLoader;
-            if (!hasBepInEx && !ownsLoader)
-            {
-                // BepInEx leaves logs, caches and config after removal. Those are fine.
-                bool foreign = (Directory.Exists(core) && Directory.GetFiles(core).Length != 0) || HasOtherPlugins(root);
-                foreach (string name in LoaderFiles) foreign |= File.Exists(Path.Combine(root, name));
-                if (foreign) throw new InvalidOperationException("다른 모드 로더가 있어 설치를 중단했습니다. 아무 파일도 바꾸지 않았습니다.\r\nNeoUMM을 쓴다면 Duet-BepInEx.zip을 NeoUMM에 끌어 놓으세요.");
-            }
+            string problem = LoaderProblem(root, owned);
+            if (problem != null) throw new InvalidOperationException(problem);
+            bool addLoader = HasLoaderOwnership(owned) || !File.Exists(Combine(bepinex, "core/BepInEx.dll"));
             foreach (string name in LoaderFiles) Bundled(LoaderSource(name));
             foreach (string name in BepInExFiles) Bundled(CoreSource(name));
 
@@ -205,15 +234,19 @@ namespace DuetSetup
                     AddLoaderFile(LoaderSource(LoaderFiles[i]), Path.Combine(root, LoaderFiles[i]), "root:" + LoaderFiles[i], owned, ownership);
             }
 
-            // Two copies must never load together. A set-aside copy does not end in .dll, so BepInEx skips it.
-            string aside = copied + ".old";
             bool backedUp = false;
-            foreach (string path in new[] { plugin, copied, aside })
+            foreach (string path in new[] { plugin, copied })
                 if (File.Exists(path) && !IsReplaceable(path, owned)) { BackUp(root, path); backedUp = true; }
+
+            // Two copies must never load together. A set-aside copy does not end in .dll, so BepInEx skips it.
+            // The name is new each time, so only a file moved here in this run is ever restored or deleted.
+            string aside = null;
+            byte[] previous = File.Exists(plugin) ? File.ReadAllBytes(plugin) : null;
             if (File.Exists(copied))
             {
-                if (File.Exists(aside)) File.Delete(aside);
-                File.Move(copied, aside);
+                string unused = copied + "." + Guid.NewGuid().ToString("N") + ".old";
+                File.Move(copied, unused);
+                aside = unused;
             }
             try
             {
@@ -224,14 +257,16 @@ namespace DuetSetup
             }
             catch
             {
-                if (File.Exists(aside))
+                if (previous != null) Write(plugin, previous);
+                else
                 {
                     if (File.Exists(plugin)) File.Delete(plugin);
-                    File.Move(aside, copied);
+                    RemoveIfEmpty(Path.GetDirectoryName(plugin));
                 }
+                if (aside != null) File.Move(aside, copied);
                 throw;
             }
-            if (File.Exists(aside)) File.Delete(aside);
+            if (aside != null) File.Delete(aside);
             return backedUp ? "배포본과 다른 이전 파일은 BepInEx\\Duet-Backup에 두었습니다." : "";
         }
 
@@ -398,9 +433,13 @@ namespace DuetSetup
         private static void SaveOwnership(string path, List<string> owned)
         {
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            File.WriteAllLines(temporary, owned.ToArray());
-            if (File.Exists(path)) File.Replace(temporary, path, null);
-            else File.Move(temporary, path);
+            try
+            {
+                File.WriteAllLines(temporary, owned.ToArray());
+                if (File.Exists(path)) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
 
         private static string Hash(string path) { return Hash(File.ReadAllBytes(path)); }
@@ -482,17 +521,23 @@ namespace DuetSetup
             private void Refresh(string message)
             {
                 Version version;
-                found = Inspect(game, out version);
+                string problem;
+                found = Inspect(game, out version, out problem);
                 folder.Text = found == Found.NoGame ? "" : game;
                 remove.Visible = version != null;
                 browse.Visible = found != Found.NoGame;
                 switch (found)
                 {
                     case Found.NoGame: main.Text = "게임 폴더 찾기"; status.Text = "얼불춤을 찾지 못했어요.\r\nA Dance of Fire and Ice 폴더를 골라 주세요."; break;
+                    case Found.Blocked: main.Text = "다시 확인"; status.Text = problem; break;
                     case Found.None: main.Text = "설치"; status.Text = "얼불춤을 찾았어요.\r\n게임을 끄고 설치를 누르세요."; break;
                     case Found.Older: main.Text = "업데이트"; status.Text = "지금 버전은 " + version + "입니다.\r\n게임을 끄고 업데이트를 누르세요."; break;
                     case Found.Same: main.Text = "게임 실행"; status.Text = "듀엣 " + version + " 설치 완료!\r\n곡 선택 화면에서 F8을 누르세요."; break;
                     case Found.Newer: main.Text = "게임 실행"; status.Text = "이 설치 도구보다 최신 버전이 이미 있어요. (" + version + ")"; break;
+                }
+                if (found == Found.Older && version >= DuetVersion(Bundled(PluginSource)))
+                {
+                    main.Text = "복구"; status.Text = "듀엣 " + version + "에 빠졌거나 달라진 파일이 있어요.\r\n게임을 끄고 복구를 누르세요.";
                 }
                 if (message != null) status.Text = message;
             }
@@ -500,6 +545,7 @@ namespace DuetSetup
             private void Next()
             {
                 if (found == Found.NoGame) Browse();
+                else if (found == Found.Blocked) Refresh(null);
                 else if (found == Found.Same || found == Found.Newer)
                     RunAction(delegate { using (Process.Start(PlayUrl)) { } Close(); return null; });
                 else RunAction(delegate { return ("준비됐어요!\r\n곡 선택 화면에서 F8을 누르세요.\r\n" + Install(game)).TrimEnd(); });
