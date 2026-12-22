@@ -113,11 +113,42 @@ try {
         Assert (!(Test-Path $plugin) -and !(Test-Path "$case\winhttp.dll") -and (Test-Path $backup[0].FullName)) "Removal after updating an edited $where went wrong"
     }
 
+    # A .old file that was already there is not ours, even when it is a released build
+    foreach ($withCopy in $false, $true) {
+        New-Game; Copy-Item "$stage\loader\*" $case -Recurse -Force
+        Put "$copied.old" ''; Copy-Item "$stage\payload\Duet.dll" "$copied.old" -Force
+        if ($withCopy) { Copy-Item "$stage\payload\Duet.dll" $copied }
+        Setup '--install'; State 'Same*'
+        Assert (Is-Ours "$copied.old") 'Install deleted an earlier Duet.dll.old'
+        Assert (@(Get-ChildItem "$case\BepInEx\plugins" -File).Count -eq 1) 'Install left its own temporary file'
+    }
+    # A failure at the last step puts everything back. A folder in place of the record makes saving it fail.
+    New-Game; Copy-Item "$stage\loader\*" $case -Recurse -Force
+    Put $copied ''; Copy-Item "$stage\payload\Duet.dll" $copied -Force
+    New-Item -ItemType Directory "$case\.duet-setup-owned" | Out-Null
+    $before = Files; Setup '--install' 1; Assert ((Files) -eq $before) 'A failed install changed files'
+
+    # An incomplete loader from elsewhere is reported, never filled in
+    foreach ($missing in 'winhttp.dll', 'doorstop_config.ini', 'BepInEx\core\BepInEx.Preloader.dll') {
+        New-Game; Copy-Item "$stage\loader\*" $case -Recurse -Force; Remove-Item "$case\$missing"
+        State 'Blocked*'; $before = Files
+        Setup '--install' 1; Setup '--install' 1; State 'Blocked*'
+        Assert ((Files) -eq $before) "Installing without $missing changed files"
+        Copy-Item "$stage\loader\$missing" "$case\$missing"; Setup '--install'; State 'Same*'
+    }
+    # One this tool installed is repaired
+    foreach ($missing in 'winhttp.dll', 'BepInEx\core\BepInEx.dll', 'BepInEx\core\Mono.Cecil.dll') {
+        New-Game; $clean = Files; Setup '--install'; $installed = Files; Remove-Item "$case\$missing"
+        State 'Older*'; Setup '--install'; State 'Same*'
+        Assert ((Files) -eq $installed) "Installing again did not restore $missing"
+        Setup '--uninstall'; Assert ((Files) -eq $clean) 'Uninstall after a repair left files'
+    }
+
     # Open the shipped program once, to catch a window that cannot start
     $window = Start-Process "$work\DuetSetup.exe" -PassThru
     Start-Sleep 4
     Assert (!$window.HasExited) 'DuetSetup.exe closed on start'
     Stop-Process -Id $window.Id; $window.WaitForExit()
-    'PASS installer: first install, repeat, removal, shared loader, update, hand-copied update, newer version, conflicts, edited plugins on removal and update, window'
+    'PASS installer: first install, repeat, removal, shared loader, update, hand-copied update, newer version, conflicts, edited plugins on removal and update, earlier .old, rollback, incomplete loaders, window'
 }
 finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
