@@ -257,13 +257,17 @@ namespace DuetSetup
             }
             catch
             {
-                if (previous != null) Write(plugin, previous);
-                else
+                try
                 {
-                    if (File.Exists(plugin)) File.Delete(plugin);
-                    RemoveIfEmpty(Path.GetDirectoryName(plugin));
+                    if (previous == null)
+                    {
+                        if (File.Exists(plugin)) File.Delete(plugin);
+                        RemoveIfEmpty(Path.GetDirectoryName(plugin));
+                    }
+                    // Another program may hold the file open. If it never changed, there is nothing to write back.
+                    else if (!File.Exists(plugin) || Hash(plugin) != Hash(previous)) Write(plugin, previous);
                 }
-                if (aside != null) File.Move(aside, copied);
+                finally { if (aside != null) File.Move(aside, copied); }
                 throw;
             }
             if (aside != null) File.Delete(aside);
